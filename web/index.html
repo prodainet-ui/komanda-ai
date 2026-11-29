@@ -23,6 +23,11 @@
   <main>
     <!-- ============ Капитан ============ -->
     <section id="view-chat" class="view active">
+      <div class="chat-top">
+        <button id="chats-btn" class="btn small">☰ Чаты</button>
+        <span id="chat-title" class="chat-title">Новый чат</span>
+        <button id="new-chat-top" class="btn small" title="Новый чат">＋ Новый</button>
+      </div>
       <div id="chat" class="chat" aria-live="polite"></div>
       <div id="spec-bar" class="spec-bar hidden">
         <button id="run-btn" class="btn primary">▶ Запустить команду</button>
@@ -119,12 +124,20 @@
       </div>
 
       <div class="card">
-        <h2>🗑 Данные</h2>
-        <button id="new-chat" class="btn">Начать новый разговор</button>
+        <h2>💬 Чаты и данные</h2>
+        <button id="new-chat" class="btn">＋ Новый чат</button>
         <p class="hint">Переписка, результаты и ключи хранятся только на этом устройстве.</p>
       </div>
     </section>
   </main>
+
+  <div id="drawer" class="drawer hidden" role="dialog" aria-label="Список чатов">
+    <div class="drawer-panel">
+      <div class="drawer-head"><b>💬 Чаты</b><button id="drawer-close" class="x" aria-label="Закрыть">✕</button></div>
+      <button id="drawer-new" class="btn primary">＋ Новый чат</button>
+      <div id="chat-list" class="chat-list"></div>
+    </div>
+  </div>
 
   <nav class="bottom">
     <button class="nav active" data-view="chat">💬<span>Капитан</span></button>

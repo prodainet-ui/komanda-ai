@@ -25,9 +25,50 @@
       chat: [], spec: null, result: null, files: [],
     }, s);
   }
+  // ---------------------------------------------------------------- несколько чатов
+  // state.chat / spec / result / files — открытый сейчас чат; все чаты лежат в state.chats.
+  const CHAT_FIELDS = { chat: () => [], spec: () => null, result: () => null, files: () => [] };
+  function newChatObj() {
+    return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: "", updated: Date.now(),
+      chat: [], spec: null, result: null, files: [] };
+  }
+  function titleOf(chat) {
+    const u = (chat || []).find((m) => m.role === "user");
+    if (!u) return "";
+    const t = u.display || (u.files && u.files[0] && "📎 " + u.files[0].name) || u.content;
+    return String(t).replace(/\s+/g, " ").trim().slice(0, 48);
+  }
+  function current() { return state.chats.find((c) => c.id === state.currentId); }
+  function syncActive() {
+    const c = current();
+    if (!c) return;
+    if ((c.chat || []).length !== state.chat.length || c.result !== state.result) c.updated = Date.now();
+    Object.keys(CHAT_FIELDS).forEach((k) => { c[k] = state[k]; });
+    if (!c.title) c.title = titleOf(state.chat);
+  }
+  function openChat(id) {
+    state.currentId = id;
+    const c = current();
+    Object.keys(CHAT_FIELDS).forEach((k) => { state[k] = c[k] != null ? c[k] : CHAT_FIELDS[k](); });
+  }
+  (function migrate() {
+    if (!Array.isArray(state.chats) || !state.chats.length) {
+      const c = newChatObj();
+      Object.keys(CHAT_FIELDS).forEach((k) => { if (state[k] != null) c[k] = state[k]; });
+      c.title = titleOf(c.chat);
+      state.chats = [c];
+      state.currentId = c.id;
+    }
+    if (!current()) state.currentId = state.chats[0].id;
+    openChat(state.currentId);
+  })();
+
   let saveWarned = false;
   function save() {
-    try { localStorage.setItem(STORE, JSON.stringify(state)); }
+    syncActive();
+    const data = Object.assign({}, state);
+    Object.keys(CHAT_FIELDS).forEach((k) => delete data[k]);   // активный чат уже внутри chats
+    try { localStorage.setItem(STORE, JSON.stringify(data)); }
     catch (e) {
       if (!saveWarned) { saveWarned = true; alert("Память приложения переполнена: начните новый разговор или прикрепляйте файлы поменьше."); }
     }
@@ -191,7 +232,7 @@
       state.chat.push({ role: "assistant", content: `⚠️ ${err.message}\n\nПроверьте ключ в Настройках.`, error: true });
     }
     C.onNotice = null;
-    thinking.remove(); setBusy(false); save(); renderChat();
+    thinking.remove(); setBusy(false); save(); renderChat(); renderChatList();
   });
 
   $("#run-btn").addEventListener("click", async () => {
@@ -221,7 +262,7 @@
       state.chat.push({ role: "assistant", content: `⚠️ Команда остановилась: ${err.message}\n\nТехзадание сохранено — нажмите «▶ Запустить команду» ещё раз, когда модель освободится.`, error: true });
     }
     C.onNotice = null;
-    setBusy(false); save(); renderChat();
+    setBusy(false); save(); renderChat(); renderChatList();
     setTimeout(() => prog.classList.add("hidden"), 4000);
   });
 
@@ -342,15 +383,67 @@
   }
   $("#gemini-model").addEventListener("change", (e) => { state.geminiModel = e.target.value.trim() || C.DEFAULTS.geminiModel; save(); });
   $("#claude-model").addEventListener("change", (e) => { state.claudeModel = e.target.value.trim() || C.DEFAULTS.claudeModel; save(); });
-  $("#new-chat").addEventListener("click", () => {
-    if (!confirmReset()) return;
-    state.chat = []; state.spec = null; state.result = null; state.files = [];
+  function notBusy() {
+    if (busy) { closeDrawer(); alert("Подождите: Капитан или команда ещё работают в текущем чате."); return false; }
+    return true;
+  }
+  function refreshAll() {
     pending = []; renderPending();
-    save(); renderChat(); renderResult(); show("chat");
-  });
-  function confirmReset() { return !state.chat.length || window.confirm("Начать новый разговор? Текущая переписка и результат будут удалены."); }
+    $("#progress").classList.add("hidden");
+    renderChat(); renderResult(); renderChatList(); show("chat");
+  }
+  function newChat() {
+    if (!notBusy()) return;
+    syncActive();
+    const empty = state.chats.find((c) => !c.chat.length && !c.result);
+    const c = empty || newChatObj();
+    if (!empty) state.chats.unshift(c);
+    openChat(c.id); save(); refreshAll(); closeDrawer();
+  }
+  function switchChat(id) {
+    if (id === state.currentId) { closeDrawer(); return; }
+    if (!notBusy()) return;
+    syncActive(); openChat(id); save(); refreshAll(); closeDrawer();
+  }
+  function deleteChat(id) {
+    if (!notBusy()) return;
+    const c = state.chats.find((x) => x.id === id);
+    if (!c) return;
+    if ((c.chat.length || c.result) && !window.confirm(`Удалить чат «${c.title || "Новый чат"}»? Переписка, файлы и результат будут удалены.`)) return;
+    syncActive();
+    state.chats = state.chats.filter((x) => x.id !== id);
+    if (!state.chats.length) state.chats.push(newChatObj());
+    if (id === state.currentId) openChat(state.chats[0].id);
+    save(); refreshAll(); openDrawer();
+  }
+  function renderChatList() {
+    syncActive();
+    $("#chat-title").textContent = (current() && current().title) || "Новый чат";
+    const fmt = (t) => new Date(t).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const list = state.chats.slice().sort((a, b) => b.updated - a.updated);
+    $("#chat-list").innerHTML = list.map((c) => {
+      const n = c.chat.filter((m) => m.role === "user").length;
+      const res = c.result ? (c.result.testsRan ? (c.result.ok ? " · ✅ тесты" : " · ❌ тесты") : " · 📦 есть код") : "";
+      return `<div class="chat-item ${c.id === state.currentId ? "active" : ""}" data-id="${c.id}">
+        <div class="ci-main"><div class="ci-title">${esc(c.title || "Новый чат")}</div>
+        <div class="ci-meta">${fmt(c.updated)} · ${n} сообщ.${res}</div></div>
+        <button class="x" data-del="${c.id}" aria-label="Удалить чат">🗑</button></div>`;
+    }).join("");
+    $("#chat-list").querySelectorAll(".chat-item").forEach((el) => el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-del]")) { e.stopPropagation(); deleteChat(e.target.closest("[data-del]").dataset.del); return; }
+      switchChat(el.dataset.id);
+    }));
+  }
+  function openDrawer() { renderChatList(); $("#drawer").classList.remove("hidden"); }
+  function closeDrawer() { $("#drawer").classList.add("hidden"); }
+  $("#chats-btn").addEventListener("click", openDrawer);
+  $("#drawer-close").addEventListener("click", closeDrawer);
+  $("#drawer").addEventListener("click", (e) => { if (e.target.id === "drawer") closeDrawer(); });
+  $("#drawer-new").addEventListener("click", newChat);
+  $("#new-chat-top").addEventListener("click", newChat);
+  $("#new-chat").addEventListener("click", newChat);
 
   // ---------------------------------------------------------------- старт
-  renderChat(); renderResult(); renderSettings();
+  renderChat(); renderResult(); renderSettings(); renderChatList();
   if (!state.geminiKey && !state.claudeKey) show("settings");
 })();
