@@ -181,6 +181,7 @@
     save(); renderChat();
     const thinking = bubble("assistant", "Капитан думает…", "thinking");
     setBusy(true);
+    C.onNotice = (m) => { thinking.textContent = `Капитан думает… (${m})`; };
     try {
       const answer = await C.captainReply(state, state.chat.filter((m) => !m.error).map(({ role, content }) => ({ role, content })));
       state.chat.push({ role: "assistant", content: answer });
@@ -189,6 +190,7 @@
     } catch (err) {
       state.chat.push({ role: "assistant", content: `⚠️ ${err.message}\n\nПроверьте ключ в Настройках.`, error: true });
     }
+    C.onNotice = null;
     thinking.remove(); setBusy(false); save(); renderChat();
   });
 
@@ -197,7 +199,7 @@
     setBusy(true);
     const prog = $("#progress");
     prog.innerHTML = ""; prog.classList.remove("hidden");
-    const icons = { "Файлы": "📎", "Разработчик": "👨‍💻", "Ревьюер": "🔍", "Тестировщик": "🧪", "pytest": "⚙️", "Готово": "🏁", "Капитан": "🧭" };
+    const icons = { "Сеть": "⏳", "Файлы": "📎", "Разработчик": "👨‍💻", "Ревьюер": "🔍", "Тестировщик": "🧪", "pytest": "⚙️", "Готово": "🏁", "Капитан": "🧭" };
     const log = (s, m) => {
       const d = document.createElement("div");
       d.innerHTML = `${icons[s] || "•"} <b>${esc(s)}</b> — ${esc(m)}`;
@@ -205,6 +207,7 @@
     };
     try {
       const runner = state.runTests && window.PyRunner && typeof Worker !== "undefined" ? window.PyRunner.runTests : null;
+      C.onNotice = (m) => log("Сеть", m);
       if ((state.files || []).length) log("Файлы", state.files.map((f) => f.workName).join(", ") + " — переданы команде");
       const res = await C.runTeam(state, state.spec, log, runner, state.files || []);
       state.result = res;
@@ -215,8 +218,9 @@
       state.chat.push({ role: "assistant", content: text + "\n\n👉 Код и тесты — во вкладке **📦 Результат**." });
       $('.nav[data-view="result"] span').innerHTML = 'Результат <i class="dot"></i>';
     } catch (err) {
-      state.chat.push({ role: "assistant", content: `⚠️ Команда остановилась: ${err.message}`, error: true });
+      state.chat.push({ role: "assistant", content: `⚠️ Команда остановилась: ${err.message}\n\nТехзадание сохранено — нажмите «▶ Запустить команду» ещё раз, когда модель освободится.`, error: true });
     }
+    C.onNotice = null;
     setBusy(false); save(); renderChat();
     setTimeout(() => prog.classList.add("hidden"), 4000);
   });

@@ -85,8 +85,21 @@ SPEC>>>
   }
 
   // ---------------------------------------------------------------- вызовы моделей
-  async function callGemini(settings, system, messages, temperature) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(settings.geminiModel)}:generateContent`;
+  function httpError(name, status, message) {
+    const e = new Error(`${name} ${status}: ${message}`);
+    e.status = status;
+    return e;
+  }
+
+  // Временные сбои: перегрузка (503/529), лимит запросов (429), ошибки сервера (5xx), обрыв сети.
+  function isRetryable(err) {
+    if (!err) return false;
+    if (err.status) return err.status === 429 || err.status >= 500;
+    return /failed to fetch|network|load failed|timeout|overloaded|high demand/i.test(err.message || "");
+  }
+
+  async function callGemini(settings, system, messages, temperature, model) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || settings.geminiModel)}:generateContent`;
     const body = {
       systemInstruction: { parts: [{ text: system }] },
       contents: messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
@@ -98,14 +111,14 @@ SPEC>>>
       body: JSON.stringify(body),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(`Gemini ${res.status}: ${(data.error && data.error.message) || "ошибка запроса"}`);
+    if (!res.ok) throw httpError("Gemini", res.status, (data.error && data.error.message) || "ошибка запроса");
     const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
     const text = parts.map((p) => p.text || "").join("").trim();
     if (!text) throw new Error("Gemini вернул пустой ответ");
     return text;
   }
 
-  async function callClaude(settings, system, messages, temperature) {
+  async function callClaude(settings, system, messages, temperature, model) {
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: {
@@ -115,7 +128,7 @@ SPEC>>>
         "anthropic-dangerous-direct-browser-access": "true",
       },
       body: JSON.stringify({
-        model: settings.claudeModel,
+        model: model || settings.claudeModel,
         max_tokens: 8000,
         temperature,
         system,
@@ -123,7 +136,7 @@ SPEC>>>
       }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(`Claude ${res.status}: ${(data.error && data.error.message) || "ошибка запроса"}`);
+    if (!res.ok) throw httpError("Claude", res.status, (data.error && data.error.message) || "ошибка запроса");
     const text = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim();
     if (!text) throw new Error("Claude вернул пустой ответ");
     return text;
@@ -142,18 +155,71 @@ SPEC>>>
     return p === "claude" ? settings.claudeModel : settings.geminiModel;
   }
 
+  // Запасные модели на случай перегрузки основной (повторы не дублируются).
+  const GEMINI_FALLBACKS = ["gemini-flash-latest", "gemini-3.5-flash"];
+  const CLAUDE_FALLBACKS = [];
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function candidates(settings, role) {
+    const first = providerFor(settings, role);
+    const list = [];
+    const add = (provider, models) => models.forEach((m) => {
+      if (m && !list.some((c) => c.provider === provider && c.model === m)) list.push({ provider, model: m });
+    });
+    const gem = () => settings.geminiKey && add("gemini", [settings.geminiModel].concat(GEMINI_FALLBACKS));
+    const cla = () => settings.claudeKey && add("claude", [settings.claudeModel].concat(CLAUDE_FALLBACKS));
+    if (first === "claude") { cla(); gem(); } else { gem(); cla(); }
+    return list;
+  }
+
+  /**
+   * Запрос к модели с автоповторами и запасными моделями.
+   * Ошибки вроде «неверный ключ» (400/401/403) не повторяются — сразу показываются пользователю.
+   */
   async function ask(settings, role, system, messages, temperature = 0.2) {
-    const p = providerFor(settings, role);
-    return p === "claude"
-      ? callClaude(settings, system, messages, temperature)
-      : callGemini(settings, system, messages, temperature);
+    const notify = api.onNotice || function () {};
+    const delays = api.RETRY_DELAYS;
+    let lastErr = null;
+    for (const c of candidates(settings, role)) {
+      if (lastErr) notify(`${lastErr.message.split(":")[0]} недоступен — пробую ${c.model}`);
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          return c.provider === "claude"
+            ? await callClaude(settings, system, messages, temperature, c.model)
+            : await callGemini(settings, system, messages, temperature, c.model);
+        } catch (err) {
+          lastErr = err;
+          if (!isRetryable(err)) {
+            // ошибка конкретной модели (нет доступа / не найдена) — пробуем следующую, иначе сразу наверх
+            if (err.status === 404) break;
+            throw err;
+          }
+          if (attempt < delays.length) {
+            notify(`${c.model} перегружен или не отвечает — повтор через ${Math.round(delays[attempt] / 1000)} с`);
+            await sleep(delays[attempt]);
+          }
+        }
+      }
+    }
+    const e = new Error((lastErr ? lastErr.message : "модель недоступна") +
+      " — все попытки исчерпаны. Подождите пару минут и запустите снова.");
+    e.status = lastErr && lastErr.status;
+    throw e;
   }
 
   async function checkKey(settings, provider) {
-    const s = Object.assign({}, settings, { roles: { captain: provider } });
     if (provider === "claude" && !settings.claudeKey) throw new Error("Ключ Claude не введён");
     if (provider === "gemini" && !settings.geminiKey) throw new Error("Ключ Gemini не введён");
-    return ask(s, "captain", "Отвечай одним словом.", [{ role: "user", content: "Ответь: OK" }], 0);
+    const msg = [{ role: "user", content: "Ответь: OK" }];
+    try {
+      return provider === "claude"
+        ? await callClaude(settings, "Отвечай одним словом.", msg, 0)
+        : await callGemini(settings, "Отвечай одним словом.", msg, 0);
+    } catch (err) {
+      if (err.status === 429) throw new Error("ключ в порядке, но исчерпан лимит запросов — подождите или проверьте квоту");
+      if (isRetryable(err)) throw new Error("ключ в порядке, но модель сейчас перегружена — попробуйте позже");
+      throw err;
+    }
   }
 
   // ---------------------------------------------------------------- Капитан
@@ -269,7 +335,7 @@ SPEC>>>
     return lines.length ? lines[lines.length - 1].replace(/=+/g, "").trim() : "(нет вывода)";
   }
 
-  const api = { DEFAULTS, CAPTAIN_SYSTEM, parseSpec, stripSpec, extractCode, verdictOf, providerFor,
+  var api = { RETRY_DELAYS: [2000, 5000, 10000], onNotice: null, isRetryable, DEFAULTS, CAPTAIN_SYSTEM, parseSpec, stripSpec, extractCode, verdictOf, providerFor,
     captainReply, captainExplain, runTeam, checkKey, ask, lastLine };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Core = api;
