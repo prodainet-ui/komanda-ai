@@ -1,0 +1,288 @@
+/* app.js — интерфейс мобильной версии «Команды ИИ-агентов». */
+(function () {
+  "use strict";
+  const C = window.Core;
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+  const STORE = "komanda-ai-v1";
+
+  const WELCOME =
+    "Здравствуйте! Я **Капитан** команды ИИ-агентов 🧭\n\n" +
+    "Опишите своими словами, какую функцию или программу на Python нужно сделать. " +
+    "Я уточню детали и составлю техзадание, команда напишет код, проверит его и прогонит тесты, " +
+    "а я объясню результат.\n\n" +
+    "Например: *«Функция, которая считает IRR проекта по денежным потокам»*.";
+
+  // ---------------------------------------------------------------- состояние
+  const state = load();
+  function load() {
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem(STORE) || "{}"); } catch (e) { s = {}; }
+    return Object.assign({
+      geminiKey: "", claudeKey: "",
+      geminiModel: C.DEFAULTS.geminiModel, claudeModel: C.DEFAULTS.claudeModel,
+      roles: Object.assign({}, C.DEFAULTS.roles), maxFixRounds: C.DEFAULTS.maxFixRounds, runTests: true,
+      chat: [], spec: null, result: null,
+    }, s);
+  }
+  function save() {
+    try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* хранилище недоступно */ }
+  }
+
+  // ---------------------------------------------------------------- мини-markdown
+  function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+  function inline(t) {
+    return t.replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+      .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i>$2</i>");
+  }
+  function md(src) {
+    const out = [];
+    const parts = String(src || "").split(/```[a-zA-Z]*\n?/);
+    parts.forEach((part, i) => {
+      if (i % 2 === 1) { out.push(`<pre><code>${esc(part.replace(/\n$/, ""))}</code></pre>`); return; }
+      let list = null;
+      esc(part).split("\n").forEach((line) => {
+        const ul = /^\s*[-•*]\s+(.*)/.exec(line), ol = /^\s*\d+[.)]\s+(.*)/.exec(line);
+        const h = /^#{1,4}\s+(.*)/.exec(line);
+        if (ul || ol) {
+          const tag = ul ? "ul" : "ol";
+          if (list !== tag) { if (list) out.push(`</${list}>`); out.push(`<${tag}>`); list = tag; }
+          out.push(`<li>${inline((ul || ol)[1])}</li>`);
+          return;
+        }
+        if (list) { out.push(`</${list}>`); list = null; }
+        if (h) out.push(`<p><b>${inline(h[1])}</b></p>`);
+        else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+      });
+      if (list) out.push(`</${list}>`);
+    });
+    return out.join("");
+  }
+
+  // ---------------------------------------------------------------- навигация
+  function show(view) {
+    $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
+    $$(".nav").forEach((n) => n.classList.toggle("active", n.dataset.view === view));
+    if (view === "result") $('.nav[data-view="result"] span').textContent = "Результат";
+  }
+  $$(".nav").forEach((n) => n.addEventListener("click", () => show(n.dataset.view)));
+
+  // ---------------------------------------------------------------- чат
+  function bubble(role, html, extraClass) {
+    const d = document.createElement("div");
+    d.className = `msg ${role} ${extraClass || ""}`;
+    d.innerHTML = html;
+    $("#chat").appendChild(d);
+    $("#chat").scrollTop = $("#chat").scrollHeight;
+    return d;
+  }
+  function specHtml(spec) {
+    return `<div class="spec"><b>📋 Техзадание</b> · <code>${esc(spec.module)}.py</code><br>` +
+      `<b>Задача:</b> ${esc(spec.task)}<pre>${esc(spec.requirements)}</pre></div>`;
+  }
+  function renderChat() {
+    $("#chat").innerHTML = "";
+    bubble("assistant", md(WELCOME));
+    state.chat.forEach((m) => {
+      if (m.role === "user") { bubble("user", md(m.content)); return; }
+      const spec = C.parseSpec(m.content);
+      bubble("assistant", md(C.stripSpec(m.content) || "_Техзадание готово:_") + (spec ? specHtml(spec) : ""), m.error ? "error" : "");
+    });
+    $("#spec-bar").classList.toggle("hidden", !state.spec);
+    if (state.spec) $("#run-btn").textContent = `▶ Запустить команду (${state.spec.module}.py)`;
+  }
+
+  let busy = false;
+  function setBusy(b) {
+    busy = b;
+    $("#run-btn").disabled = b;
+    $("#chat-form button").disabled = b;
+  }
+  function needKey() {
+    if (state.geminiKey || state.claudeKey) return false;
+    bubble("assistant", md("Сначала добавьте API-ключ в разделе **⚙️ Настройки** (ключ Gemini бесплатный)."), "error");
+    return true;
+  }
+
+  $("#chat-input").addEventListener("input", (e) => {
+    e.target.style.height = "auto";
+    e.target.style.height = Math.min(e.target.scrollHeight, 140) + "px";
+  });
+
+  $("#chat-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = $("#chat-input").value.trim();
+    if (!text || busy || needKey()) return;
+    $("#chat-input").value = ""; $("#chat-input").style.height = "auto";
+    state.chat.push({ role: "user", content: text });
+    save(); renderChat();
+    const thinking = bubble("assistant", "Капитан думает…", "thinking");
+    setBusy(true);
+    try {
+      const answer = await C.captainReply(state, state.chat.filter((m) => !m.error).map(({ role, content }) => ({ role, content })));
+      state.chat.push({ role: "assistant", content: answer });
+      const spec = C.parseSpec(answer);
+      if (spec) state.spec = spec;
+    } catch (err) {
+      state.chat.push({ role: "assistant", content: `⚠️ ${err.message}\n\nПроверьте ключ в Настройках.`, error: true });
+    }
+    thinking.remove(); setBusy(false); save(); renderChat();
+  });
+
+  $("#run-btn").addEventListener("click", async () => {
+    if (!state.spec || busy || needKey()) return;
+    setBusy(true);
+    const prog = $("#progress");
+    prog.innerHTML = ""; prog.classList.remove("hidden");
+    const icons = { "Разработчик": "👨‍💻", "Ревьюер": "🔍", "Тестировщик": "🧪", "pytest": "⚙️", "Готово": "🏁", "Капитан": "🧭" };
+    const log = (s, m) => {
+      const d = document.createElement("div");
+      d.innerHTML = `${icons[s] || "•"} <b>${esc(s)}</b> — ${esc(m)}`;
+      prog.appendChild(d); prog.scrollTop = prog.scrollHeight;
+    };
+    try {
+      const runner = state.runTests && window.PyRunner && typeof Worker !== "undefined" ? window.PyRunner.runTests : null;
+      const res = await C.runTeam(state, state.spec, log, runner);
+      state.result = res;
+      renderResult();
+      log("Капитан", "разбирает результат…");
+      const history = state.chat.filter((m) => !m.error).map(({ role, content }) => ({ role, content }));
+      const text = await C.captainExplain(state, history, res);
+      state.chat.push({ role: "assistant", content: text + "\n\n👉 Код и тесты — во вкладке **📦 Результат**." });
+      $('.nav[data-view="result"] span').innerHTML = 'Результат <i class="dot"></i>';
+    } catch (err) {
+      state.chat.push({ role: "assistant", content: `⚠️ Команда остановилась: ${err.message}`, error: true });
+    }
+    setBusy(false); save(); renderChat();
+    setTimeout(() => prog.classList.add("hidden"), 4000);
+  });
+
+  // ---------------------------------------------------------------- результат
+  function renderResult() {
+    const r = state.result;
+    $("#result-empty").classList.toggle("hidden", !!r);
+    $("#result").classList.toggle("hidden", !r);
+    if (!r) return;
+    $("#m-verdict").textContent = r.verdict === "OK" ? "OK ✅" : "Доработать ⚠️";
+    $("#m-tests").textContent = !r.testsRan ? "не запускались" : r.ok ? "Пройдены ✅" : "Ошибки ❌";
+    $("#m-rounds").textContent = r.fixRounds != null ? r.fixRounds : r.rounds;
+    $("#pytest-text").textContent = r.pytest || "Тесты не запускались.";
+    $("#code-name").textContent = `${r.module}.py`;
+    $("#tests-name").textContent = r.testFile;
+    $("#code-text").textContent = r.code;
+    $("#tests-text").textContent = r.tests;
+    $("#tab-review").innerHTML = (r.reviews || [r.review]).map((rv, i) => `<div class="card"><b>Круг ${i + 1}</b>${md(rv)}</div>`).join("");
+  }
+  $$(".tab").forEach((t) => t.addEventListener("click", () => {
+    $$(".tab").forEach((x) => x.classList.toggle("active", x === t));
+    ["code", "tests", "review"].forEach((k) => $("#tab-" + k).classList.toggle("hidden", k !== t.dataset.tab));
+  }));
+  function fileOf(kind) {
+    const r = state.result;
+    return kind === "code" ? { name: `${r.module}.py`, text: r.code } : { name: r.testFile, text: r.tests };
+  }
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) {
+      const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand("copy"); ta.remove(); return ok;
+    }
+  }
+  $$("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
+    const ok = await copy(fileOf(b.dataset.copy).text);
+    const old = b.textContent; b.textContent = ok ? "✅ Скопировано" : "Не удалось"; setTimeout(() => (b.textContent = old), 1500);
+  }));
+  $$("[data-share]").forEach((b) => b.addEventListener("click", async () => {
+    const f = fileOf(b.dataset.share);
+    if (navigator.share) { try { await navigator.share({ title: f.name, text: f.text }); } catch (e) { /* отмена */ } }
+    else { await copy(f.text); b.textContent = "✅ Скопировано"; }
+  }));
+
+  // ---------------------------------------------------------------- настройки
+  function fillRoleSelects() {
+    const opts = [];
+    if (state.geminiKey) opts.push(["gemini", "Gemini"]);
+    if (state.claudeKey) opts.push(["claude", "Claude"]);
+    if (!opts.length) opts.push(["gemini", "Gemini (нет ключа)"]);
+    $$("select[data-role]").forEach((s) => {
+      s.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+      const want = state.roles[s.dataset.role];
+      s.value = opts.some(([v]) => v === want) ? want : opts[0][0];
+    });
+  }
+  function renderSettings() {
+    $("#gemini-key").value = ""; $("#claude-key").value = "";
+    $("#gemini-key").placeholder = state.geminiKey ? "✅ сохранён (введите новый, чтобы заменить)" : "вставьте ключ";
+    $("#claude-key").placeholder = state.claudeKey ? "✅ сохранён (введите новый, чтобы заменить)" : "необязательно";
+    $("#gemini-model").value = state.geminiModel; $("#claude-model").value = state.claudeModel;
+    $("#max-rounds").value = String(state.maxFixRounds);
+    $("#run-tests").checked = !!state.runTests;
+    fillRoleSelects();
+    $("#key-status").innerHTML = `Gemini: ${state.geminiKey ? "✅" : "❌"} · Claude: ${state.claudeKey ? "✅" : "—"}`;
+  }
+  $("#save-keys").addEventListener("click", () => {
+    const g = $("#gemini-key").value.trim().replace(/^["']|["']$/g, "");
+    const c = $("#claude-key").value.trim().replace(/^["']|["']$/g, "");
+    if (g) state.geminiKey = g;
+    if (c) state.claudeKey = c;
+    if (c && !g && !state.geminiKey) Object.keys(state.roles).forEach((k) => (state.roles[k] = "claude"));
+    save(); renderSettings();
+    $("#key-status").innerHTML += g || c ? '<br><span class="ok">Сохранено</span>' : '<br><span class="err">Поля пустые</span>';
+  });
+  $("#check-keys").addEventListener("click", async () => {
+    const st = $("#key-status");
+    const lines = [];
+    for (const p of ["gemini", "claude"]) {
+      if (!state[p + "Key"]) continue;
+      st.innerHTML = lines.join("<br>") + `<br>Проверяю ${p}…`;
+      try { await C.checkKey(state, p); lines.push(`<span class="ok">${p}: работает ✅</span>`); }
+      catch (e) { lines.push(`<span class="err">${p}: ${esc(e.message)}</span>`); }
+    }
+    st.innerHTML = lines.join("<br>") || '<span class="err">Сначала сохраните ключ</span>';
+  });
+  $$("select[data-role]").forEach((s) => s.addEventListener("change", () => { state.roles[s.dataset.role] = s.value; save(); }));
+  $("#max-rounds").addEventListener("change", (e) => { state.maxFixRounds = Number(e.target.value); save(); });
+  $("#run-tests").addEventListener("change", (e) => { state.runTests = e.target.checked; save(); });
+  $("#warmup").addEventListener("click", async () => {
+    const st = $("#py-status"), b = $("#warmup");
+    b.disabled = true; st.innerHTML = "Загружаю Python… (до минуты)";
+    try { await window.PyRunner.warmup(); st.innerHTML = '<span class="ok">✅ Python готов, тесты будут запускаться быстро</span>'; }
+    catch (e) { st.innerHTML = `<span class="err">Не удалось: ${esc(e.message)}</span>`; }
+    b.disabled = false;
+  });
+
+  // ---------------------------------------------------------------- установка (PWA)
+  let installEvent = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault(); installEvent = e;
+    $("#install-btn").classList.remove("hidden");
+  });
+  $("#install-btn").addEventListener("click", async () => {
+    if (!installEvent) return;
+    installEvent.prompt();
+    const choice = await installEvent.userChoice.catch(() => null);
+    if (choice && choice.outcome === "accepted") $("#install-btn").classList.add("hidden");
+    installEvent = null;
+  });
+  window.addEventListener("appinstalled", () => {
+    $("#install-btn").classList.add("hidden"); $("#install-done").classList.remove("hidden");
+  });
+  if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) {
+    $("#install-done").classList.remove("hidden");
+  }
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("sw.js").catch(() => { /* офлайн-кэш недоступен — не критично */ });
+  }
+  $("#gemini-model").addEventListener("change", (e) => { state.geminiModel = e.target.value.trim() || C.DEFAULTS.geminiModel; save(); });
+  $("#claude-model").addEventListener("change", (e) => { state.claudeModel = e.target.value.trim() || C.DEFAULTS.claudeModel; save(); });
+  $("#new-chat").addEventListener("click", () => {
+    if (!confirmReset()) return;
+    state.chat = []; state.spec = null; state.result = null;
+    save(); renderChat(); renderResult(); show("chat");
+  });
+  function confirmReset() { return !state.chat.length || window.confirm("Начать новый разговор? Текущая переписка и результат будут удалены."); }
+
+  // ---------------------------------------------------------------- старт
+  renderChat(); renderResult(); renderSettings();
+  if (!state.geminiKey && !state.claudeKey) show("settings");
+})();

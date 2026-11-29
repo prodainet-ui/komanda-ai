@@ -1,0 +1,260 @@
+/*
+ * core.js — логика «Команды ИИ-агентов» без интерфейса (работает в браузере, Android WebView и Node для тестов).
+ * Капитан → Разработчик → Ревьюер → Исправление → Тестировщик (пишет тесты) → повторное ревью → объяснение.
+ */
+(function (root) {
+  "use strict";
+
+  const DEFAULTS = {
+    geminiModel: "gemini-3.6-flash",
+    claudeModel: "claude-sonnet-5-5",
+    roles: { captain: "gemini", developer: "gemini", reviewer: "gemini", tester: "gemini" },
+    maxFixRounds: 2,
+  };
+
+  // ---------------------------------------------------------------- промпты
+  const CAPTAIN_SYSTEM = `Ты — Капитан команды ИИ-агентов. В твоей команде:
+- Разработчик — пишет код на Python;
+- Ревьюер — проверяет код;
+- Тестировщик — пишет pytest-тесты строго по требованиям.
+
+Твоя роль — говорить с пользователем простым языком и превращать его идею в чёткое техзадание.
+Пользователь — инженер с аналитическим опытом (Excel, расчёты), изучает Python.
+Объясняй коротко, без жаргона; если термин нужен — поясни его в скобках.
+
+Порядок работы:
+1. Если запрос неясен — задай 1–3 конкретных вопроса и предложи вариант по умолчанию для каждого.
+   Не больше одного раунда вопросов. Если пользователь говорит «на твоё усмотрение» — решай сам.
+2. Когда всё понятно — в 2–4 предложениях перескажи, что сделает команда, и выдай техзадание строго в формате:
+
+<<<SPEC
+module: имя_модуля
+task: одна строка — что сделать
+requirements:
+1. ...
+2. ...
+SPEC>>>
+
+Правила техзадания:
+- module: латиница в нижнем регистре, цифры и _ (например: irr, loan_schedule).
+- Требования нумерованные и проверяемые: имена функций и параметров, что возвращается,
+  какое исключение при ошибке, граничные случаи.
+- Примеры с ожидаемым значением — только простые, которые легко проверить вручную, с точностью.
+- Только стандартная библиотека Python и при необходимости numpy. Без сети, файлов, интерфейса.
+- Задача решается одним модулем Python.
+3. Код сам не пиши — это работа команды.
+4. Если пользователь просит изменений — выдай обновлённый ПОЛНЫЙ блок SPEC.
+5. Если это просто вопрос — ответь коротко и предложи, что команда могла бы сделать.
+Отвечай на русском языке.`;
+
+  const ROLE_SYSTEM = {
+    developer: "Ты — опытный Python-разработчик. Пишешь корректный код строго по требованиям, с docstring и проверкой входных данных.",
+    reviewer: "Ты — строгий ревьюер кода. Находишь ошибки и расхождения с требованиями. Сам код не переписываешь, только даёшь замечания.",
+    tester: "Ты — QA-инженер. Пишешь pytest-тесты по спецификации, а не по реализации, покрывая каждое требование и граничные случаи.",
+  };
+  const CODE_ONLY = "Выдай ТОЛЬКО код Python в одном блоке ```python ... ```.";
+
+  // ---------------------------------------------------------------- разбор текста
+  const SPEC_RE = /(?:```[a-z]*\s*)?<<<\s*SPEC\s*([\s\S]*?)\s*SPEC\s*>>>(?:\s*```)?/;
+
+  function parseSpec(text) {
+    const m = SPEC_RE.exec(text || "");
+    if (!m) return null;
+    const body = m[1];
+    const mod = /^\s*module:\s*`?([a-z_][a-z0-9_]*)`?\s*$/m.exec(body);
+    const task = /^\s*task:\s*(.+)$/m.exec(body);
+    const req = /^\s*requirements:\s*\n([\s\S]*)/m.exec(body);
+    if (!mod || !task || !req || !req[1].trim()) return null;
+    return { module: mod[1], task: task[1].trim(), requirements: req[1].trim() };
+  }
+
+  function stripSpec(text) {
+    return (text || "").replace(SPEC_RE, "").trim();
+  }
+
+  function extractCode(text) {
+    const m = /```(?:python)?\s*\n([\s\S]*?)```/.exec(text || "");
+    return (m ? m[1] : text || "").trim() + "\n";
+  }
+
+  function verdictOf(review) {
+    return /ВЕРДИКТ:\s*\**\s*OK/i.test(review || "") ? "OK" : "ДОРАБОТАТЬ";
+  }
+
+  // ---------------------------------------------------------------- вызовы моделей
+  async function callGemini(settings, system, messages, temperature) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(settings.geminiModel)}:generateContent`;
+    const body = {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+      generationConfig: { temperature },
+    };
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": settings.geminiKey },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`Gemini ${res.status}: ${(data.error && data.error.message) || "ошибка запроса"}`);
+    const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
+    const text = parts.map((p) => p.text || "").join("").trim();
+    if (!text) throw new Error("Gemini вернул пустой ответ");
+    return text;
+  }
+
+  async function callClaude(settings, system, messages, temperature) {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": settings.claudeKey,
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true",
+      },
+      body: JSON.stringify({
+        model: settings.claudeModel,
+        max_tokens: 8000,
+        temperature,
+        system,
+        messages: messages.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content })),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`Claude ${res.status}: ${(data.error && data.error.message) || "ошибка запроса"}`);
+    const text = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim();
+    if (!text) throw new Error("Claude вернул пустой ответ");
+    return text;
+  }
+
+  function providerFor(settings, role) {
+    const p = (settings.roles && settings.roles[role]) || "gemini";
+    if (p === "claude" && settings.claudeKey) return "claude";
+    if (settings.geminiKey) return "gemini";
+    if (settings.claudeKey) return "claude";
+    throw new Error("Нет ни одного API-ключа. Добавьте ключ в Настройках.");
+  }
+
+  function modelLabel(settings, role) {
+    const p = providerFor(settings, role);
+    return p === "claude" ? settings.claudeModel : settings.geminiModel;
+  }
+
+  async function ask(settings, role, system, messages, temperature = 0.2) {
+    const p = providerFor(settings, role);
+    return p === "claude"
+      ? callClaude(settings, system, messages, temperature)
+      : callGemini(settings, system, messages, temperature);
+  }
+
+  async function checkKey(settings, provider) {
+    const s = Object.assign({}, settings, { roles: { captain: provider } });
+    if (provider === "claude" && !settings.claudeKey) throw new Error("Ключ Claude не введён");
+    if (provider === "gemini" && !settings.geminiKey) throw new Error("Ключ Gemini не введён");
+    return ask(s, "captain", "Отвечай одним словом.", [{ role: "user", content: "Ответь: OK" }], 0);
+  }
+
+  // ---------------------------------------------------------------- Капитан
+  function captainReply(settings, history) {
+    return ask(settings, "captain", CAPTAIN_SYSTEM, history, 0.3);
+  }
+
+  function captainExplain(settings, history, result) {
+    const brief =
+      "[РЕЗУЛЬТАТЫ КОМАНДЫ — служебное сообщение]\n" +
+      `Вердикт ревьюера: ${result.verdict}. ` +
+      (result.testsRan
+        ? `Тесты запускались: ${result.ok ? "ВСЕ ПРОЙДЕНЫ" : "ЕСТЬ ОШИБКИ"}; кругов исправлений по тестам: ${result.fixRounds}.\n` +
+          `Последние строки pytest:\n${String(result.pytest).slice(-1200)}\n\n`
+        : "Тесты написаны, но НЕ запускались.\n\n") +
+      `Последние замечания ревьюера:\n${result.review.slice(0, 2500)}\n\n` +
+      `Итоговый код (${result.module}.py):\n\`\`\`python\n${result.code.slice(0, 6000)}\`\`\`\n\n` +
+      "Объясни пользователю простыми словами, до 12 строк: получилось ли; что умеет код; как им пользоваться " +
+      "(короткий пример вызова); на что обратить внимание. Если тесты не прошли — что, по-твоему, не так " +
+      "и что предложить. Блок SPEC не выдавай.";
+    return ask(settings, "captain", CAPTAIN_SYSTEM, history.concat([{ role: "user", content: brief }]), 0.3);
+  }
+
+  // ---------------------------------------------------------------- команда
+  /**
+   * runTeam(settings, spec, onEvent, runTests)
+   * runTests(module, code, tests) -> Promise<{ok, output}>; если не передан или не загрузился — тесты не запускаются.
+   */
+  async function runTeam(settings, spec, onEvent, runTests) {
+    const ev = onEvent || function () {};
+    const req = `ТРЕБОВАНИЯ:\n${spec.requirements}`;
+    const file = `${spec.module}.py`;
+    const maxFix = Math.max(0, settings.maxFixRounds == null ? DEFAULTS.maxFixRounds : settings.maxFixRounds);
+    const one = (role, prompt, t) => ask(settings, role, ROLE_SYSTEM[role], [{ role: "user", content: prompt }], t);
+
+    // 1. Разработчик пишет
+    ev("Разработчик", `пишет ${file} (${modelLabel(settings, "developer")})`);
+    let code = extractCode(await one("developer",
+      `${spec.task}\nКод будет сохранён в файл ${file}.\n\n${req}\n\n${CODE_ONLY}`, 0.2));
+
+    // 2. Ревью и 3. исправление
+    ev("Ревьюер", `проверяет код (${modelLabel(settings, "reviewer")})`);
+    const review = await one("reviewer",
+      `Проверь код на соответствие требованиям и на ошибки.\n\n${req}\n\nКОД:\n\`\`\`python\n${code}\`\`\`\n\n` +
+      "Ответ строго в формате:\nВЕРДИКТ: OK или ДОРАБОТАТЬ\nЗАМЕЧАНИЯ:\n1. ...", 0.1);
+    const verdict = verdictOf(review);
+    ev("Ревьюер", `вердикт: ${verdict}`);
+    if (verdict !== "OK") {
+      ev("Разработчик", "исправляет по замечаниям ревьюера");
+      code = extractCode(await one("developer",
+        `Учти замечания ревьюера, не нарушая требования.\n\n${req}\n\nКОД:\n\`\`\`python\n${code}\`\`\`\n\n` +
+        `ЗАМЕЧАНИЯ:\n${review}\n\n${CODE_ONLY}`, 0.2));
+    }
+
+    // 4. Тестировщик пишет тесты только по требованиям
+    ev("Тестировщик", `пишет тесты по требованиям (${modelLabel(settings, "tester")})`);
+    const tests = extractCode(await one("tester",
+      `Напиши pytest-тесты по ТРЕБОВАНИЯМ (не по реализации!).\n\n${req}\n\n` +
+      `Правила:\n- код лежит в модуле ${spec.module} (файл ${file}); импортируй из него\n` +
+      "- минимум один тест на каждый пункт требований, включая исключения\n" +
+      "- float сравнивай через pytest.approx\n- необязательные библиотеки подключай через pytest.importorskip\n" +
+      `- никаких внешних файлов, сети и долгих вычислений\n${CODE_ONLY}`, 0.1));
+
+    // 5. Запуск тестов и 6. исправления по тестам
+    const history = [];
+    let ok = null, output = "", fixRounds = 0, testsRan = false;
+    if (typeof runTests === "function") {
+      try {
+        ev("pytest", "запускаю тесты (первый раз загружается Python, ~15 МБ)…");
+        let r = await runTests(spec.module, code, tests);
+        testsRan = true; ok = r.ok; output = r.output;
+        history.push({ name: "Первый запуск", ok, last: lastLine(output) });
+        ev("pytest", lastLine(output) + (ok ? " ✅" : " ❌"));
+        while (!ok && fixRounds < maxFix) {
+          fixRounds++;
+          ev("Разработчик", `чинит код по выводу pytest, круг ${fixRounds}/${maxFix}`);
+          code = extractCode(await one("developer",
+            `Тесты упали. Исправь код, чтобы он соответствовал требованиям.\n\n${req}\n\n` +
+            `КОД:\n\`\`\`python\n${code}\`\`\`\n\nВЫВОД PYTEST:\n${output}\n\n` +
+            `Не подгоняй код под ошибочный тест: требования важнее. ${CODE_ONLY}`, 0.2));
+          r = await runTests(spec.module, code, tests);
+          ok = r.ok; output = r.output;
+          history.push({ name: `После круга ${fixRounds}`, ok, last: lastLine(output) });
+          ev("pytest", lastLine(output) + (ok ? " ✅" : " ❌"));
+        }
+      } catch (err) {
+        testsRan = testsRan || false;
+        output = `Тесты не удалось запустить: ${err.message}`;
+        ev("pytest", output);
+      }
+    }
+
+    ev("Готово", testsRan ? (ok ? "все тесты пройдены ✅" : "тесты не пройдены ❌") : "код проверен ревьюером, тесты не запускались");
+    return { module: spec.module, code, tests, review, reviews: [review], verdict, rounds: fixRounds, fixRounds,
+      testsRan, ok, pytest: output, history, testFile: `test_${spec.module}.py` };
+  }
+
+  function lastLine(text) {
+    const lines = String(text || "").trim().split("\n").filter((l) => l.trim());
+    return lines.length ? lines[lines.length - 1].replace(/=+/g, "").trim() : "(нет вывода)";
+  }
+
+  const api = { DEFAULTS, CAPTAIN_SYSTEM, parseSpec, stripSpec, extractCode, verdictOf, providerFor,
+    captainReply, captainExplain, runTeam, checkKey, ask, lastLine };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.Core = api;
+})(typeof window !== "undefined" ? window : globalThis);

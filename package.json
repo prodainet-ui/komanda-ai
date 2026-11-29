@@ -1,0 +1,7 @@
+{
+  "name": "komanda-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Команда ИИ-агентов: Капитан, Разработчик, Ревьюер, Тестировщик — устанавливаемое веб-приложение (PWA)",
+  "scripts": { "test": "node tests/core.test.js" }
+}
