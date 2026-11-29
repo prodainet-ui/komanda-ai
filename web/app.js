@@ -443,6 +443,85 @@
   $("#new-chat-top").addEventListener("click", newChat);
   $("#new-chat").addEventListener("click", newChat);
 
+  // ---------------------------------------------------------------- перенос чатов (экспорт / импорт файла)
+  const EXPORT_FORMAT = "komanda-ai-chats";
+  function exportData(withKeys) {
+    syncActive();
+    const data = { format: EXPORT_FORMAT, version: 1, exported: new Date().toISOString(),
+      chats: state.chats.filter((c) => c.chat.length || c.result) };
+    if (withKeys) data.keys = { geminiKey: state.geminiKey, claudeKey: state.claudeKey };
+    return data;
+  }
+  $("#export-chats").addEventListener("click", async () => {
+    const st = $("#transfer-status");
+    const data = exportData($("#export-keys").checked);
+    if (!data.chats.length) { st.innerHTML = '<span class="err">Нет чатов для экспорта</span>'; return; }
+    const name = `komanda-ai-chats-${new Date().toISOString().slice(0, 10)}.json`;
+    const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+    const file = typeof File !== "undefined" ? new File([blob], name, { type: "application/json" }) : null;
+    const done = (how) => {
+      st.innerHTML = `<span class="ok">✅ ${data.chats.length} чат(ов) ${how}: ${esc(name)}</span>` +
+        (data.keys ? '<br><span class="err">⚠️ В файле есть ваши ключи — не пересылайте его другим людям</span>' : "");
+    };
+    const mobile = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+    if (mobile && file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: "Чаты «Команды ИИ»" }); done("отправлены"); return; }
+      catch (e) { if (e && e.name === "AbortError") { st.textContent = "Отменено"; return; } }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    done("сохранены в «Загрузки»");
+  });
+
+  function importData(data) {
+    if (!data || data.format !== EXPORT_FORMAT || !Array.isArray(data.chats)) {
+      throw new Error("это не файл чатов «Команды ИИ-агентов»");
+    }
+    syncActive();
+    let added = 0, updated = 0, skipped = 0;
+    data.chats.forEach((c) => {
+      if (!c || !c.id || !Array.isArray(c.chat)) { skipped++; return; }
+      const chat = { id: String(c.id), title: String(c.title || ""), updated: Number(c.updated) || Date.now(),
+        chat: c.chat, spec: c.spec || null, result: c.result || null, files: Array.isArray(c.files) ? c.files : [] };
+      const i = state.chats.findIndex((x) => x.id === chat.id);
+      if (i < 0) { state.chats.push(chat); added++; }
+      else if (chat.updated > state.chats[i].updated) { state.chats[i] = chat; updated++; }
+      else skipped++;
+    });
+    let keys = 0;
+    if (data.keys) {
+      if (data.keys.geminiKey && !state.geminiKey) { state.geminiKey = data.keys.geminiKey; keys++; }
+      if (data.keys.claudeKey && !state.claudeKey) { state.claudeKey = data.keys.claudeKey; keys++; }
+    }
+    // пустой текущий чат больше не нужен, если пришли новые
+    const cur = current();
+    if (added && cur && !cur.chat.length && !cur.result) state.chats = state.chats.filter((x) => x !== cur);
+    if (!current()) openChat(state.chats.slice().sort((a, b) => b.updated - a.updated)[0].id);
+    else openChat(state.currentId);
+    return { added, updated, skipped, keys };
+  }
+  $("#import-chats").addEventListener("click", () => { if (notBusy()) $("#import-input").click(); });
+  $("#drawer-transfer").addEventListener("click", () => {
+    closeDrawer(); show("settings");
+    $("#export-chats").scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+  $("#import-input").addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    const st = $("#transfer-status");
+    try {
+      const r = importData(JSON.parse(await f.text()));
+      save(); renderChat(); renderResult(); renderSettings(); renderChatList();
+      st.innerHTML = `<span class="ok">✅ Добавлено чатов: ${r.added}, обновлено: ${r.updated}, без изменений: ${r.skipped}` +
+        (r.keys ? `, ключей: ${r.keys}` : "") + "</span>";
+    } catch (err) {
+      st.innerHTML = `<span class="err">Не удалось импортировать: ${esc(err.message)}</span>`;
+    }
+  });
+
   // ---------------------------------------------------------------- старт
   renderChat(); renderResult(); renderSettings(); renderChatList();
   if (!state.geminiKey && !state.claudeKey) show("settings");

@@ -120,3 +120,5 @@ details pre { margin-top: 6px; }
 .ci-main { flex: 1; min-width: 0; }
 .ci-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ci-meta { font-size: 12px; color: var(--muted); }
+.sub-h { font-size: 14px; margin: 14px 0 4px; }
+.drawer .chat-list { flex: 1; }

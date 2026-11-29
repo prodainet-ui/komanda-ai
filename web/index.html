@@ -126,6 +126,15 @@
       <div class="card">
         <h2>💬 Чаты и данные</h2>
         <button id="new-chat" class="btn">＋ Новый чат</button>
+        <h3 class="sub-h">⇅ Перенос чатов на другое устройство</h3>
+        <div class="row">
+          <button id="export-chats" class="btn">⬇ Экспорт чатов</button>
+          <button id="import-chats" class="btn">⬆ Импорт чатов</button>
+        </div>
+        <label class="check"><input type="checkbox" id="export-keys"> Включить в файл API-ключи</label>
+        <input id="import-input" type="file" accept=".json,application/json" hidden>
+        <div id="transfer-status" class="status"></div>
+        <p class="hint">Экспорт сохраняет все чаты в файл (на Android его можно сразу отправить себе в мессенджер). На другом устройстве нажмите «Импорт» и выберите этот файл — чаты добавятся к имеющимся без дублей.</p>
         <p class="hint">Переписка, результаты и ключи хранятся только на этом устройстве.</p>
       </div>
     </section>
@@ -136,6 +145,7 @@
       <div class="drawer-head"><b>💬 Чаты</b><button id="drawer-close" class="x" aria-label="Закрыть">✕</button></div>
       <button id="drawer-new" class="btn primary">＋ Новый чат</button>
       <div id="chat-list" class="chat-list"></div>
+      <button id="drawer-transfer" class="btn">⇅ Перенести чаты на другое устройство</button>
     </div>
   </div>
 
