@@ -40,7 +40,10 @@ SPEC>>>
 - Требования нумерованные и проверяемые: имена функций и параметров, что возвращается,
   какое исключение при ошибке, граничные случаи.
 - Примеры с ожидаемым значением — только простые, которые легко проверить вручную, с точностью.
-- Только стандартная библиотека Python и при необходимости numpy. Без сети, файлов, интерфейса.
+- Только стандартная библиотека Python и при необходимости numpy. Без сети и интерфейса.
+- Если пользователь прикрепил файлы — изучи их формат (колонки, разделители, кодировку текста)
+  и опиши его в требованиях. Программа может ЧИТАТЬ эти файлы: при запуске тестов они лежат
+  в текущей папке под служебными именами, указанными в сообщении. Другие файлы недоступны.
 - Задача решается одним модулем Python.
 3. Код сам не пиши — это работа команды.
 4. Если пользователь просит изменений — выдай обновлённый ПОЛНЫЙ блок SPEC.
@@ -179,9 +182,19 @@ SPEC>>>
    * runTeam(settings, spec, onEvent, runTests)
    * runTests(module, code, tests) -> Promise<{ok, output}>; если не передан или не загрузился — тесты не запускаются.
    */
-  async function runTeam(settings, spec, onEvent, runTests) {
+  function filesBlock(files, perFile) {
+    if (!files || !files.length) return "";
+    return "\n\nФАЙЛЫ ПОЛЬЗОВАТЕЛЯ (при запуске тестов лежат в текущей папке, их можно читать):\n" +
+      files.map((f) => {
+        const part = f.text.slice(0, perFile);
+        return `--- ${f.workName} (исходный файл «${f.name}», ${f.lines} строк${part.length < f.text.length ? ", ниже только начало" : ""}) ---\n${part}`;
+      }).join("\n");
+  }
+
+  async function runTeam(settings, spec, onEvent, runTests, files) {
     const ev = onEvent || function () {};
-    const req = `ТРЕБОВАНИЯ:\n${spec.requirements}`;
+    files = files || [];
+    const req = `ТРЕБОВАНИЯ:\n${spec.requirements}` + filesBlock(files, 3000);
     const file = `${spec.module}.py`;
     const maxFix = Math.max(0, settings.maxFixRounds == null ? DEFAULTS.maxFixRounds : settings.maxFixRounds);
     const one = (role, prompt, t) => ask(settings, role, ROLE_SYSTEM[role], [{ role: "user", content: prompt }], t);
@@ -212,7 +225,10 @@ SPEC>>>
       `Правила:\n- код лежит в модуле ${spec.module} (файл ${file}); импортируй из него\n` +
       "- минимум один тест на каждый пункт требований, включая исключения\n" +
       "- float сравнивай через pytest.approx\n- необязательные библиотеки подключай через pytest.importorskip\n" +
-      `- никаких внешних файлов, сети и долгих вычислений\n${CODE_ONLY}`, 0.1));
+      (files.length
+        ? "- основные проверки делай на маленьких данных прямо в тесте; файлы пользователя можно открыть только для 1–2 проверок «загружается без ошибок»\n"
+        : "") +
+      `- никаких других файлов, сети и долгих вычислений\n${CODE_ONLY}`, 0.1));
 
     // 5. Запуск тестов и 6. исправления по тестам
     const history = [];
@@ -220,7 +236,7 @@ SPEC>>>
     if (typeof runTests === "function") {
       try {
         ev("pytest", "запускаю тесты (первый раз загружается Python, ~15 МБ)…");
-        let r = await runTests(spec.module, code, tests);
+        let r = await runTests(spec.module, code, tests, files);
         testsRan = true; ok = r.ok; output = r.output;
         history.push({ name: "Первый запуск", ok, last: lastLine(output) });
         ev("pytest", lastLine(output) + (ok ? " ✅" : " ❌"));
@@ -231,7 +247,7 @@ SPEC>>>
             `Тесты упали. Исправь код, чтобы он соответствовал требованиям.\n\n${req}\n\n` +
             `КОД:\n\`\`\`python\n${code}\`\`\`\n\nВЫВОД PYTEST:\n${output}\n\n` +
             `Не подгоняй код под ошибочный тест: требования важнее. ${CODE_ONLY}`, 0.2));
-          r = await runTests(spec.module, code, tests);
+          r = await runTests(spec.module, code, tests, files);
           ok = r.ok; output = r.output;
           history.push({ name: `После круга ${fixRounds}`, ok, last: lastLine(output) });
           ev("pytest", lastLine(output) + (ok ? " ✅" : " ❌"));

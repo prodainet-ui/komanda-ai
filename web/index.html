@@ -28,7 +28,11 @@
         <button id="run-btn" class="btn primary">▶ Запустить команду</button>
       </div>
       <div id="progress" class="progress hidden"></div>
+      <div id="attach-bar" class="attach-bar hidden"></div>
       <form id="chat-form" class="composer">
+        <input id="file-input" type="file" multiple hidden
+          accept=".txt,.csv,.tsv,.json,.md,.py,.xml,.yaml,.yml,.ini,.log,.xlsx,.xlsm,.docx,text/*">
+        <button id="attach-btn" class="btn attach" type="button" aria-label="Прикрепить файл" title="Прикрепить файл: txt, csv, json, Excel, Word">📎</button>
         <textarea id="chat-input" rows="1" placeholder="Опишите задачу своими словами…"></textarea>
         <button class="btn primary send" type="submit" aria-label="Отправить">➤</button>
       </form>
@@ -129,6 +133,7 @@
   </nav>
 
   <script src="core.js"></script>
+  <script src="files.js"></script>
   <script src="pyrunner.js"></script>
   <script src="app.js"></script>
 </body>

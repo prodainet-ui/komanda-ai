@@ -24,6 +24,12 @@
 - **Gemini** — бесплатно: https://aistudio.google.com/apikey
 - **Claude** (необязательно) — https://console.anthropic.com
 
+## Файлы
+
+Кнопка 📎 в чате: можно прикрепить до 5 файлов — **txt, csv, tsv, json, md, Excel (.xlsx), Word (.docx)** (до 5 МБ каждый).
+Файлы читаются прямо в браузере: Капитан видит их содержимое, команда учитывает формат, а при запуске тестов
+файлы лежат рядом с кодом (Excel → `.tsv`, Word → `.txt`), так что программа может их читать.
+
 ## Важно
 
 - Ключи, переписка и результаты хранятся **только на вашем устройстве** (localStorage). Запросы идут напрямую
@@ -36,6 +42,7 @@
 
 - `web/core.js` — логика команды (промпты, вызовы Gemini/Claude, цикл «код → ревью → тесты → исправления»)
 - `web/pyrunner.js`, `web/pyworker.js` — Python (Pyodide) в фоновом потоке, запуск pytest с таймаутом
+- `web/files.js` — чтение прикреплённых файлов (в т.ч. Excel и Word) прямо в браузере
 - `web/app.js`, `web/index.html`, `web/style.css` — интерфейс
 - `web/sw.js`, `web/manifest.webmanifest` — установка и офлайн-кэш
 - `tests/core.test.js` — тесты логики (`npm test`)

@@ -48,7 +48,7 @@ function init() {
 }
 
 self.onmessage = async (e) => {
-  const { id, type, module, code, tests } = e.data || {};
+  const { id, type, module, code, tests, files } = e.data || {};
   try {
     const py = await init();
     if (type === "warmup") { self.postMessage({ id, ok: true, warm: true }); return; }
@@ -57,6 +57,7 @@ self.onmessage = async (e) => {
     py.FS.mkdirTree(dir);
     py.FS.writeFile(`${dir}/${module}.py`, code);
     py.FS.writeFile(`${dir}/test_${module}.py`, tests);
+    (files || []).forEach((f) => py.FS.writeFile(`${dir}/${f.name}`, f.text));  // файлы пользователя рядом с кодом
     py.globals.set("WORKDIR", dir);
     py.globals.set("MODNAME", module);
     const res = await py.runPythonAsync(RUNNER);

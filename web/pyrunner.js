@@ -48,8 +48,9 @@
     });
   }
 
-  async function runTests(module, code, tests) {
-    const r = await call({ type: "run", module, code, tests }, warm ? RUN_TIMEOUT : LOAD_TIMEOUT + RUN_TIMEOUT);
+  async function runTests(module, code, tests, files) {
+    const data = (files || []).map((f) => ({ name: f.workName, text: f.text }));
+    const r = await call({ type: "run", module, code, tests, files: data }, warm ? RUN_TIMEOUT : LOAD_TIMEOUT + RUN_TIMEOUT);
     return { ok: r.ok, output: r.output || "" };
   }
 

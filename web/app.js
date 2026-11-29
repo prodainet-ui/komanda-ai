@@ -22,11 +22,15 @@
       geminiKey: "", claudeKey: "",
       geminiModel: C.DEFAULTS.geminiModel, claudeModel: C.DEFAULTS.claudeModel,
       roles: Object.assign({}, C.DEFAULTS.roles), maxFixRounds: C.DEFAULTS.maxFixRounds, runTests: true,
-      chat: [], spec: null, result: null,
+      chat: [], spec: null, result: null, files: [],
     }, s);
   }
+  let saveWarned = false;
   function save() {
-    try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* хранилище недоступно */ }
+    try { localStorage.setItem(STORE, JSON.stringify(state)); }
+    catch (e) {
+      if (!saveWarned) { saveWarned = true; alert("Память приложения переполнена: начните новый разговор или прикрепляйте файлы поменьше."); }
+    }
   }
 
   // ---------------------------------------------------------------- мини-markdown
@@ -90,7 +94,11 @@
     $("#chat").innerHTML = "";
     bubble("assistant", md(WELCOME));
     state.chat.forEach((m) => {
-      if (m.role === "user") { bubble("user", md(m.content)); return; }
+      if (m.role === "user") {
+        const text = m.display != null ? m.display : m.content;
+        bubble("user", (text ? md(text) : "") + chipsHtml(m.files || []));
+        return;
+      }
       const spec = C.parseSpec(m.content);
       bubble("assistant", md(C.stripSpec(m.content) || "_Техзадание готово:_") + (spec ? specHtml(spec) : ""), m.error ? "error" : "");
     });
@@ -110,6 +118,46 @@
     return true;
   }
 
+  // ---------------------------------------------------------------- вложения
+  let pending = [];
+  function fileLabel(f) {
+    return `${f.kind} · ${f.lines} стр.${f.truncated ? " · только начало" : ""}`;
+  }
+  function chipsHtml(files) {
+    if (!files.length) return "";
+    return '<div class="chips">' + files.map((f) =>
+      `<span class="chip">📎 <span class="nm">${esc(f.name)}</span> <small>${esc(fileLabel(f))}</small></span>`).join("") + "</div>";
+  }
+  function renderPending() {
+    const bar = $("#attach-bar");
+    bar.classList.toggle("hidden", !pending.length);
+    bar.innerHTML = pending.map((f, i) => f.error
+      ? `<span class="chip err">⚠️ ${esc(f.error)} <button class="x" data-rm="${i}" aria-label="Убрать">✕</button></span>`
+      : f.loading
+        ? `<span class="chip">⏳ <span class="nm">${esc(f.name)}</span></span>`
+        : `<span class="chip">📎 <span class="nm">${esc(f.name)}</span> <small>${esc(fileLabel(f))}</small> <button class="x" data-rm="${i}" aria-label="Убрать">✕</button></span>`).join("");
+    bar.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => {
+      pending.splice(Number(b.dataset.rm), 1); renderPending();
+    }));
+  }
+  $("#attach-btn").addEventListener("click", () => $("#file-input").click());
+  $("#file-input").addEventListener("change", async (e) => {
+    const list = Array.from(e.target.files || []);
+    e.target.value = "";
+    for (const file of list) {
+      if (pending.filter((f) => !f.error).length >= 5) { pending.push({ error: "не больше 5 файлов за раз" }); break; }
+      const slot = { name: file.name, loading: true };
+      pending.push(slot); renderPending();
+      try { Object.assign(slot, await window.Files.readFile(file), { loading: false }); }
+      catch (err) { Object.assign(slot, { loading: false, error: err.message }); }
+      renderPending();
+    }
+  });
+  function fileMessage(f) {
+    return `📎 Прикреплён файл «${f.name}» (${f.kind}, ${f.lines} строк${f.truncated ? ", показано только начало" : ""}). ` +
+      `При запуске тестов он лежит в текущей папке под именем «${f.workName}».\n\`\`\`\n${f.text}\n\`\`\``;
+  }
+
   $("#chat-input").addEventListener("input", (e) => {
     e.target.style.height = "auto";
     e.target.style.height = Math.min(e.target.scrollHeight, 140) + "px";
@@ -118,9 +166,18 @@
   $("#chat-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = $("#chat-input").value.trim();
-    if (!text || busy || needKey()) return;
+    if (pending.some((f) => f.loading)) return;
+    const files = pending.filter((f) => !f.error);
+    if ((!text && !files.length) || busy || needKey()) return;
     $("#chat-input").value = ""; $("#chat-input").style.height = "auto";
-    state.chat.push({ role: "user", content: text });
+    pending = []; renderPending();
+    const content = [text || "Посмотри прикреплённые файлы."].concat(files.map(fileMessage)).join("\n\n");
+    state.chat.push({ role: "user", content, display: text,
+      files: files.map(({ name, kind, lines, truncated }) => ({ name, kind, lines, truncated })) });
+    files.forEach((f) => {
+      const { name, workName, kind, text: body, lines, chars, truncated } = f;
+      state.files = (state.files || []).filter((x) => x.workName !== workName).concat([{ name, workName, kind, text: body, lines, chars, truncated }]);
+    });
     save(); renderChat();
     const thinking = bubble("assistant", "Капитан думает…", "thinking");
     setBusy(true);
@@ -140,7 +197,7 @@
     setBusy(true);
     const prog = $("#progress");
     prog.innerHTML = ""; prog.classList.remove("hidden");
-    const icons = { "Разработчик": "👨‍💻", "Ревьюер": "🔍", "Тестировщик": "🧪", "pytest": "⚙️", "Готово": "🏁", "Капитан": "🧭" };
+    const icons = { "Файлы": "📎", "Разработчик": "👨‍💻", "Ревьюер": "🔍", "Тестировщик": "🧪", "pytest": "⚙️", "Готово": "🏁", "Капитан": "🧭" };
     const log = (s, m) => {
       const d = document.createElement("div");
       d.innerHTML = `${icons[s] || "•"} <b>${esc(s)}</b> — ${esc(m)}`;
@@ -148,7 +205,8 @@
     };
     try {
       const runner = state.runTests && window.PyRunner && typeof Worker !== "undefined" ? window.PyRunner.runTests : null;
-      const res = await C.runTeam(state, state.spec, log, runner);
+      if ((state.files || []).length) log("Файлы", state.files.map((f) => f.workName).join(", ") + " — переданы команде");
+      const res = await C.runTeam(state, state.spec, log, runner, state.files || []);
       state.result = res;
       renderResult();
       log("Капитан", "разбирает результат…");
@@ -282,7 +340,8 @@
   $("#claude-model").addEventListener("change", (e) => { state.claudeModel = e.target.value.trim() || C.DEFAULTS.claudeModel; save(); });
   $("#new-chat").addEventListener("click", () => {
     if (!confirmReset()) return;
-    state.chat = []; state.spec = null; state.result = null;
+    state.chat = []; state.spec = null; state.result = null; state.files = [];
+    pending = []; renderPending();
     save(); renderChat(); renderResult(); show("chat");
   });
   function confirmReset() { return !state.chat.length || window.confirm("Начать новый разговор? Текущая переписка и результат будут удалены."); }
