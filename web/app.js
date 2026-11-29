@@ -43,12 +43,17 @@
       if (i % 2 === 1) { out.push(`<pre><code>${esc(part.replace(/\n$/, ""))}</code></pre>`); return; }
       let list = null;
       esc(part).split("\n").forEach((line) => {
-        const ul = /^\s*[-•*]\s+(.*)/.exec(line), ol = /^\s*\d+[.)]\s+(.*)/.exec(line);
+        const ul = /^\s*[-•*]\s+(.*)/.exec(line), ol = /^\s*(\d+)[.)]\s+(.*)/.exec(line);
         const h = /^#{1,4}\s+(.*)/.exec(line);
         if (ul || ol) {
           const tag = ul ? "ul" : "ol";
-          if (list !== tag) { if (list) out.push(`</${list}>`); out.push(`<${tag}>`); list = tag; }
-          out.push(`<li>${inline((ul || ol)[1])}</li>`);
+          if (list !== tag) {
+            if (list) out.push(`</${list}>`);
+            // номер сохраняется, даже если список прерван обычным текстом («1.», текст, «2.»)
+            out.push(ol ? `<ol start="${ol[1]}">` : "<ul>");
+            list = tag;
+          }
+          out.push(`<li>${inline(ul ? ul[1] : ol[2])}</li>`);
           return;
         }
         if (list) { out.push(`</${list}>`); list = null; }
