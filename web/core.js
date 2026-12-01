@@ -338,6 +338,8 @@ SPEC>>>
         } catch (err) {
           if (err && err.name === "AbortError") throw err;
           lastErr = err;
+          // 429 — исчерпан лимит этой модели: повтор только тратит квоту, сразу берём следующую модель
+          if (err.status === 429) break;
           if (!isRetryable(err)) {
             // ошибка конкретной модели (нет доступа / не найдена) — пробуем следующую, иначе сразу наверх
             if (err.status === 404) break;
