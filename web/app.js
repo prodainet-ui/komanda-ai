@@ -23,7 +23,7 @@
       geminiModel: C.DEFAULTS.geminiModel, claudeModel: C.DEFAULTS.claudeModel, openaiModel: C.DEFAULTS.openaiModel,
       grokModel: C.DEFAULTS.grokModel, openrouterModel: C.DEFAULTS.openrouterModel,
       roles: Object.assign({}, C.DEFAULTS.roles), maxFixRounds: C.DEFAULTS.maxFixRounds, runTests: true,
-      chat: [], spec: null, result: null, files: [], theme: "auto", glass: true,
+      chat: [], spec: null, result: null, files: [], theme: "auto", glass: true, motion: true,
     }, s);
   }
   // ---------------------------------------------------------------- несколько чатов
@@ -112,17 +112,27 @@
   }
 
   // ---------------------------------------------------------------- навигация
+  const VIEW_ORDER = ["chat", "result", "settings"];
+  let currentView = "chat";
   function show(view) {
-    $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
+    // направление анимации: вправо по порядку вкладок — экран въезжает справа
+    const dir = VIEW_ORDER.indexOf(view) >= VIEW_ORDER.indexOf(currentView) ? "enter-right" : "enter-left";
+    $$(".view").forEach((v) => {
+      const on = v.id === "view-" + view;
+      v.classList.remove("enter-right", "enter-left");
+      v.classList.toggle("active", on);
+      if (on && view !== currentView) { void v.offsetWidth; v.classList.add(dir); }
+    });
+    currentView = view;
     $$(".nav").forEach((n) => n.classList.toggle("active", n.dataset.view === view));
     if (view === "result") $('.nav[data-view="result"] span').textContent = "Результат";
   }
   $$(".nav").forEach((n) => n.addEventListener("click", () => show(n.dataset.view)));
 
   // ---------------------------------------------------------------- чат
-  function bubble(role, html, extraClass) {
+  function bubble(role, html, extraClass, fresh = true) {
     const d = document.createElement("div");
-    d.className = `msg ${role} ${extraClass || ""}`;
+    d.className = `msg ${role} ${extraClass || ""}${fresh ? " fresh" : ""}`;
     d.innerHTML = html;
     $("#chat").appendChild(d);
     $("#chat").scrollTop = $("#chat").scrollHeight;
@@ -132,18 +142,23 @@
     return `<div class="spec"><b>📋 Техзадание</b> · <code>${esc(spec.module)}.py</code><br>` +
       `<b>Задача:</b> ${esc(spec.task)}<pre>${esc(spec.requirements)}</pre></div>`;
   }
+  // анимируем только новые сообщения, а не всю переписку при каждой перерисовке
+  let shown = { id: null, n: 0 };
   function renderChat() {
+    const firstNew = shown.id === state.currentId ? shown.n : Infinity;
     $("#chat").innerHTML = "";
-    bubble("assistant", md(WELCOME));
-    state.chat.forEach((m) => {
+    bubble("assistant", md(WELCOME), "", false);
+    state.chat.forEach((m, i) => {
+      const fresh = i >= firstNew;
       if (m.role === "user") {
         const text = m.display != null ? m.display : m.content;
-        bubble("user", (text ? md(text) : "") + chipsHtml(m.files || []));
+        bubble("user", (text ? md(text) : "") + chipsHtml(m.files || []), "", fresh);
         return;
       }
       const spec = C.parseSpec(m.content);
-      bubble("assistant", md(C.stripSpec(m.content) || "_Техзадание готово:_") + (spec ? specHtml(spec) : ""), m.error ? "error" : "");
+      bubble("assistant", md(C.stripSpec(m.content) || "_Техзадание готово:_") + (spec ? specHtml(spec) : ""), m.error ? "error" : "", fresh);
     });
+    shown = { id: state.currentId, n: state.chat.length };
     $("#spec-bar").classList.toggle("hidden", !state.spec);
     if (state.spec) $("#run-btn").textContent = `▶ Запустить команду (${state.spec.module}.py)`;
   }
@@ -391,6 +406,7 @@
     const root = document.documentElement;
     root.dataset.theme = state.theme || "auto";
     root.dataset.glass = state.glass === false ? "off" : "on";
+    root.dataset.motion = state.motion === false ? "off" : "on";
     const dark = state.theme === "dark" || (state.theme !== "light" && darkQuery && darkQuery.matches);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", dark ? "#111830" : "#2b4a9c");
@@ -399,9 +415,11 @@
       b.classList.toggle("active", on); b.setAttribute("aria-checked", on ? "true" : "false");
     });
     $("#glass-toggle").checked = state.glass !== false;
+    $("#motion-toggle").checked = state.motion !== false;
   }
   $$("[data-theme-choice]").forEach((b) => b.addEventListener("click", () => { state.theme = b.dataset.themeChoice; save(); applyTheme(); }));
   $("#glass-toggle").addEventListener("change", (e) => { state.glass = e.target.checked; save(); applyTheme(); });
+  $("#motion-toggle").addEventListener("change", (e) => { state.motion = e.target.checked; save(); applyTheme(); });
   if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", applyTheme);
   applyTheme();
 
@@ -483,8 +501,21 @@
       switchChat(el.dataset.id);
     }));
   }
-  function openDrawer() { renderChatList(); $("#drawer").classList.remove("hidden"); }
-  function closeDrawer() { $("#drawer").classList.add("hidden"); }
+  let drawerTimer = null;
+  function openDrawer() {
+    renderChatList();
+    clearTimeout(drawerTimer);
+    const d = $("#drawer");
+    d.classList.remove("hidden");
+    requestAnimationFrame(() => requestAnimationFrame(() => d.classList.add("open")));
+  }
+  function closeDrawer() {
+    const d = $("#drawer");
+    if (d.classList.contains("hidden")) return;
+    d.classList.remove("open");
+    const motion = document.documentElement.dataset.motion !== "off";
+    drawerTimer = setTimeout(() => d.classList.add("hidden"), motion ? 280 : 0);
+  }
   $("#chats-btn").addEventListener("click", openDrawer);
   $("#drawer-close").addEventListener("click", closeDrawer);
   $("#drawer").addEventListener("click", (e) => { if (e.target.id === "drawer") closeDrawer(); });

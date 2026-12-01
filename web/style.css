@@ -19,6 +19,7 @@
   --blob-1: #7aa2ff; --blob-2: #c4a1ff; --blob-3: #6fe3d1;
   --header: linear-gradient(135deg, rgba(37, 64, 140, .88), rgba(91, 60, 180, .82));
   --radius: 18px; --blur: 18px;
+  --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.4, .64, 1);
   --safe-b: env(safe-area-inset-bottom, 0px);
   color-scheme: light;
 }
@@ -230,12 +231,15 @@ code { font-family: ui-monospace, Consolas, monospace; }
 .msg .chip { background: var(--spec-bg); }
 
 /* ---------- список чатов ---------- */
-.drawer { position: fixed; inset: 0; background: rgba(8, 12, 24, .40); z-index: 20; display: flex; }
+.drawer { position: fixed; inset: 0; background: rgba(8, 12, 24, 0); z-index: 20; display: flex; transition: background-color .28s var(--ease); }
+.drawer.open { background: rgba(8, 12, 24, .40); }
 .drawer-panel {
   background: var(--glass-strong); border-right: 1px solid var(--stroke); width: min(88vw, 380px); height: 100%;
   padding: 14px; padding-top: max(14px, env(safe-area-inset-top));
   display: flex; flex-direction: column; gap: 10px; box-shadow: 8px 0 32px rgba(0, 0, 0, .25);
+  transform: translateX(-104%); transition: transform .28s var(--ease);
 }
+.drawer.open .drawer-panel { transform: none; }
 .drawer-head { display: flex; justify-content: space-between; align-items: center; font-size: 17px; }
 .drawer .x { border: 0; background: none; font-size: 18px; cursor: pointer; color: var(--muted); padding: 4px 8px; }
 .chat-list { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
@@ -249,4 +253,39 @@ code { font-family: ui-monospace, Consolas, monospace; }
 @media (min-width: 760px) {
   main { max-width: 760px; width: 100%; margin: 0 auto; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* =====================================================================
+   Анимации переходов
+   ===================================================================== */
+@keyframes viewInRight { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes viewInLeft  { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+@keyframes msgIn  { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes popIn  { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
+@keyframes navPop { 0% { transform: scale(1); } 45% { transform: scale(1.22) translateY(-2px); } 100% { transform: scale(1); } }
+@keyframes pulse  { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+
+.view.active.enter-right { animation: viewInRight .28s var(--ease); }
+.view.active.enter-left  { animation: viewInLeft .28s var(--ease); }
+.msg.fresh { animation: msgIn .32s var(--ease) both; }
+.msg.user.fresh { transform-origin: right bottom; }
+.msg.assistant.fresh { transform-origin: left bottom; }
+.msg.thinking { animation: msgIn .32s var(--ease) both, pulse 1.6s ease-in-out .35s infinite; }
+.tab-body:not(.hidden), #result:not(.hidden), .spec-bar:not(.hidden), .progress:not(.hidden),
+.attach-bar:not(.hidden), .status > *, .progress div { animation: fadeUp .26s var(--ease) both; }
+.chip, .badge { animation: popIn .22s var(--spring) both; }
+.nav.active { animation: navPop .35s var(--spring); }
+.chat-item { transition: transform .15s var(--ease), border-color .2s, background .2s; }
+.chat-item:active { transform: scale(.98); }
+.tab, .seg, .nav { transition: background .22s var(--ease), color .22s, box-shadow .22s; }
+.key-group summary::after { transition: transform .22s var(--ease); }
+.card, .msg, .metric, .btn, input, select, .composer textarea, .bottom, .top, .chip, .chat-item, .tab {
+  transition: background-color .3s var(--ease), border-color .3s, color .3s, box-shadow .2s, transform .08s;
+}
+
+/* выключено пользователем или системой («уменьшить движение») */
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after {
+  animation: none !important; transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

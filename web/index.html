@@ -15,6 +15,7 @@
       var s = JSON.parse(localStorage.getItem("komanda-ai-v1") || "{}");
       document.documentElement.dataset.theme = s.theme || "auto";
       document.documentElement.dataset.glass = s.glass === false ? "off" : "on";
+      document.documentElement.dataset.motion = s.motion === false ? "off" : "on";
     } catch (e) { document.documentElement.dataset.theme = "auto"; document.documentElement.dataset.glass = "on"; }
   </script>
   <link rel="stylesheet" href="style.css">
@@ -123,7 +124,8 @@
           <button class="seg" data-theme-choice="dark" role="radio">🌙 Тёмная</button>
         </div>
         <label class="check"><input type="checkbox" id="glass-toggle" checked> Стеклянный стиль (Glassmorphism)</label>
-        <p class="hint">«Авто» — как в настройках Windows или Android. Если телефон тормозит, выключите стеклянный стиль.</p>
+        <label class="check"><input type="checkbox" id="motion-toggle" checked> ✨ Анимации переходов</label>
+        <p class="hint">«Авто» — как в настройках Windows или Android. Если телефон тормозит, выключите стеклянный стиль или анимации. Если в системе включено «уменьшить движение», анимации отключаются сами.</p>
       </div>
 
       <div class="card">
