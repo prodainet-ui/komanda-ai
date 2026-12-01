@@ -12,21 +12,21 @@ const modelOf = (url) => decodeURIComponent(url.split("/models/")[1].split(":")[
   global.fetch = async (url) => { seen.push(modelOf(url)); return ++n <= 2 ? fail(503, "high demand") : ok("готово"); };
   assert.strictEqual(await C.ask(S, "captain", "sys", [{ role: "user", content: "hi" }]), "готово");
   assert.deepStrictEqual(seen, ["main", "main", "main"]);
-  // 2) основная всё время 503 → переход на запасную gemini-flash-latest
+  // 2) основная всё время 503 → переход на запасную gemini-3.8-flash
   seen = [];
   global.fetch = async (url) => { seen.push(modelOf(url)); return modelOf(url) === "main" ? fail(503, "high demand") : ok("запасная"); };
   assert.strictEqual(await C.ask(S, "captain", "sys", [{ role: "user", content: "hi" }]), "запасная");
-  assert.deepStrictEqual(seen, ["main", "main", "main", "main", "gemini-flash-latest"]);
+  assert.deepStrictEqual(seen, ["main", "main", "main", "main", "gemini-3.8-flash"]);
   // 2б) 429 (лимит модели) — без повторов, сразу следующая модель
   seen = [];
   global.fetch = async (url) => { seen.push(modelOf(url)); return modelOf(url) === "main" ? fail(429, "quota") : ok("после 429"); };
   assert.strictEqual(await C.ask(S, "captain", "sys", [{ role: "user", content: "hi" }]), "после 429");
-  assert.deepStrictEqual(seen, ["main", "gemini-flash-latest"]);
+  assert.deepStrictEqual(seen, ["main", "gemini-3.8-flash"]);
   // 2в) пустой ответ — сразу следующая модель, команда не останавливается
   seen = [];
   global.fetch = async (url) => { seen.push(modelOf(url)); return modelOf(url) === "main" ? ok("") : ok("после пустого"); };
   assert.strictEqual(await C.ask(S, "captain", "sys", [{ role: "user", content: "hi" }]), "после пустого");
-  assert.deepStrictEqual(seen, ["main", "gemini-flash-latest"]);
+  assert.deepStrictEqual(seen, ["main", "gemini-3.8-flash"]);
   // 3) неверный ключ (400) — без повторов
   seen = [];
   global.fetch = async (url) => { seen.push(modelOf(url)); return fail(400, "API key not valid"); };
@@ -49,11 +49,11 @@ const modelOf = (url) => decodeURIComponent(url.split("/models/")[1].split(":")[
   // 6b) обрыв связи на всех моделях — понятное сообщение и совет про второй ключ
   seen = []; global.fetch = async (url) => { seen.push(modelOf(url)); throw new TypeError("Failed to fetch"); };
   await assert.rejects(C.ask(S, "captain", "s", [{ role: "user", content: "x" }]), /нет ответа от сервера.*все попытки исчерпаны.*второго провайдера/s);
-  assert.deepStrictEqual([...new Set(seen)], ["main", "gemini-flash-latest", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]);
+  assert.deepStrictEqual([...new Set(seen)], ["main", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]);
   // 7) 404 (модель не найдена) → сразу следующая модель
   seen = []; global.fetch = async (url) => { seen.push(modelOf(url)); return modelOf(url) === "main" ? fail(404, "not found") : ok("ok"); };
   assert.strictEqual(await C.ask(S, "captain", "s", [{ role: "user", content: "x" }]), "ok");
-  assert.deepStrictEqual(seen, ["main", "gemini-flash-latest"]);
+  assert.deepStrictEqual(seen, ["main", "gemini-3.8-flash"]);
   assert.ok(notices.some((m) => /повтор через/.test(m)) && notices.some((m) => /пробую/.test(m)));
   console.log("ALL RETRY TESTS PASSED");
 })();

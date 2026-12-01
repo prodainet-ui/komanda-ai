@@ -234,7 +234,7 @@ SPEC>>>
 
   // Известные модели (если список ещё не загружен у провайдера)
   const KNOWN_MODELS = {
-    gemini: ["gemini-3.6-flash", "gemini-flash-latest", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"],
+    gemini: ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"],
     openrouter: ["openrouter/free", "google/gemma-4-31b-it:free", "nvidia/nemotron-3-super-120b-a12b:free"],
     claude: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
     openai: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-5.5", "chat-latest"],
@@ -274,7 +274,9 @@ SPEC>>>
   }
 
   // Запасные модели на случай перегрузки основной (повторы не дублируются).
-  const GEMINI_FALLBACKS = ["gemini-flash-latest", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"];
+  // По бесплатным лимитам (AI Studio → Rate limits): Flash — 20 запросов в день на модель, Flash Lite — 500.
+  // Модели без бесплатной квоты (3.7 Flash, 3.5 Flash) убраны: они сразу отвечают 429.
+  const GEMINI_FALLBACKS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
   const CLAUDE_FALLBACKS = [];
   const OPENAI_FALLBACKS = ["gpt-5.5", "chat-latest"];
   const GROK_FALLBACKS = ["grok-latest", "grok-4"];
