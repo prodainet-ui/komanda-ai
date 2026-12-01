@@ -6,7 +6,8 @@
 (function (root) {
   "use strict";
   const MAX_BYTES = 5 * 1024 * 1024;   // 5 МБ на файл
-  const MAX_CHARS = 40000;             // столько текста одного файла уходит модели и в папку тестов
+  const MAX_CHARS = 200000;            // столько текста одного файла хранится и кладётся в папку тестов
+  const EXCERPT_CHARS = 6000;          // столько уходит Капитану и команде (чтобы понять формат)
   const TEXT_EXT = /\.(txt|csv|tsv|json|md|py|xml|ya?ml|ini|log|html?|js|sql)$/i;
 
   // ------------------------------------------------------------ мини-распаковщик ZIP (xlsx/docx — это zip)
@@ -135,7 +136,7 @@
       lines: text ? text.split("\n").length : 0, truncated };
   }
 
-  const api = { readFile, readXlsx, readDocx, unzip, MAX_CHARS };
+  const api = { readFile, readXlsx, readDocx, unzip, MAX_CHARS, EXCERPT_CHARS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Files = api;
 })(typeof window !== "undefined" ? window : globalThis);

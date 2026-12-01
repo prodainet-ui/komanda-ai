@@ -228,9 +228,29 @@
       renderPending();
     }
   });
+  const EXCERPT = (window.Files && window.Files.EXCERPT_CHARS) || 6000;
+  function excerptOf(text) {
+    if (text.length <= EXCERPT) return text;
+    const cut = text.slice(0, EXCERPT);
+    return cut.slice(0, Math.max(cut.lastIndexOf("\n"), 1)) + "\n… (дальше — продолжение файла)";
+  }
   function fileMessage(f) {
-    return `📎 Прикреплён файл «${f.name}» (${f.kind}, ${f.lines} строк${f.truncated ? ", показано только начало" : ""}). ` +
-      `При запуске тестов он лежит в текущей папке под именем «${f.workName}».\n\`\`\`\n${f.text}\n\`\`\``;
+    const part = excerptOf(f.text);
+    const note = part.length < f.text.length
+      ? `показано начало (${part.split("\n").length} из ${f.lines} строк) — полный файл программа получит при запуске тестов`
+      : "показан полностью";
+    return `📎 Прикреплён файл «${f.name}» (${f.kind}, ${f.lines} строк; ${note}). ` +
+      `При запуске тестов он лежит в текущей папке под именем «${f.workName}».\n\`\`\`\n${part}\n\`\`\``;
+  }
+  // История для модели: длинные вставки файлов (в т.ч. в старых сообщениях) сокращаются до отрывка
+  function historyForModel() {
+    return state.chat.filter((m) => !m.error).map(({ role, content }) => ({
+      role,
+      content: role === "user"
+        ? content.replace(/(📎 Прикреплён файл[^\n]*\n```\n)([\s\S]*?)(\n```)/g, (all, head, body, tail) =>
+            body.length > EXCERPT + 200 ? head + excerptOf(body) + tail : all)
+        : content,
+    }));
   }
 
   $("#chat-input").addEventListener("input", (e) => {
@@ -258,7 +278,7 @@
     setBusy(true);
     C.onNotice = (m) => { thinking.textContent = `Капитан думает… (${m})`; };
     try {
-      const answer = await C.captainReply(state, state.chat.filter((m) => !m.error).map(({ role, content }) => ({ role, content })));
+      const answer = await C.captainReply(state, historyForModel());
       state.chat.push({ role: "assistant", content: answer });
       const spec = C.parseSpec(answer);
       if (spec) state.spec = spec;
@@ -288,7 +308,7 @@
       state.result = res;
       renderResult();
       log("Капитан", "разбирает результат…");
-      const history = state.chat.filter((m) => !m.error).map(({ role, content }) => ({ role, content }));
+      const history = historyForModel();
       const text = await C.captainExplain(state, history, res);
       state.chat.push({ role: "assistant", content: text + "\n\n👉 Код и тесты — во вкладке **📦 Результат**." });
       $('.nav[data-view="result"] span').innerHTML = 'Результат <i class="dot"></i>';
