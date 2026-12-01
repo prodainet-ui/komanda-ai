@@ -357,3 +357,10 @@ code { font-family: ui-monospace, Consolas, monospace; }
           mask-image: linear-gradient(to bottom, transparent 0, #000 8px, #000 calc(100% - 8px), transparent 100%);
 }
 @media (min-width: 900px) { :root { --pad: 24px; } }
+
+/* кнопка «Стоп» */
+#run-btn.stop, .composer .send.stop { background: linear-gradient(135deg, #e5484d, #f76b15); color: #fff; box-shadow: 0 4px 14px rgba(229, 72, 77, .35); }
+#mode-seg { margin-bottom: 4px; }
+#manual-tools { margin: 4px 0 8px; }
+#manual-tools .btn { width: 100%; }
+.roles select optgroup { font-weight: 600; }

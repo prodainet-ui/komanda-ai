@@ -136,12 +136,22 @@
 
       <div class="card">
         <h2>🧠 Модели агентов</h2>
+        <div class="segmented" id="mode-seg">
+          <button type="button" class="seg" data-mode="auto">🤖 Авто</button>
+          <button type="button" class="seg" data-mode="manual">✋ Вручную</button>
+        </div>
+        <p class="hint" id="mode-hint"></p>
         <div class="roles">
           <label>🧭 Капитан <select data-role="captain"></select></label>
           <label>👨‍💻 Разработчик <select data-role="developer"></select></label>
           <label>🔍 Ревьюер <select data-role="reviewer"></select></label>
           <label>🧪 Тестировщик <select data-role="tester"></select></label>
         </div>
+        <div id="manual-tools" hidden>
+          <button type="button" id="refresh-models" class="btn">🔄 Загрузить списки моделей у провайдеров</button>
+          <div id="models-status" class="status"></div>
+        </div>
+        <label class="check"><input type="checkbox" id="fallback-toggle" checked> 🛟 Запасные модели при перегрузке</label>
         <label>Кругов исправлений по тестам (макс.)
           <select id="max-rounds"><option>0</option><option>1</option><option selected>2</option><option>3</option></select>
         </label>

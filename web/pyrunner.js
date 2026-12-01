@@ -58,10 +58,18 @@
     return call({ type: "warmup" }, LOAD_TIMEOUT).then(() => true);
   }
 
+  /** Немедленно прерывает запуск тестов (кнопка «Стоп»): поток Python уничтожается. */
+  function cancel() {
+    const e = new Error("Остановлено"); e.name = "AbortError";
+    pending.forEach((p) => { clearTimeout(p.timer); p.reject(e); });
+    pending.clear();
+    if (worker) { worker.terminate(); worker = null; warm = false; }
+  }
+
   function configure(opts) {
     if (opts && opts.runTimeout) RUN_TIMEOUT = opts.runTimeout;
     if (opts && opts.loadTimeout) LOAD_TIMEOUT = opts.loadTimeout;
   }
 
-  root.PyRunner = { runTests, warmup, configure, isWarm: () => warm };
+  root.PyRunner = { runTests, warmup, configure, cancel, isWarm: () => warm };
 })(window);

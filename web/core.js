@@ -97,9 +97,13 @@ SPEC>>>
     return e;
   }
 
+  function abortErr() { const e = new Error("Остановлено"); e.name = "AbortError"; return e; }
+  function checkAbort(settings) { if (settings && settings.signal && settings.signal.aborted) throw abortErr(); }
+
   async function netFetch(name, url, opts) {
     try { return await fetch(url, opts); }
     catch (err) {
+      if (err && err.name === "AbortError") throw abortErr();
       const e = new Error(`${name}: нет ответа от сервера (сервер перегружен или пропал интернет)`);
       e.network = true;
       throw e;
@@ -122,7 +126,7 @@ SPEC>>>
       generationConfig: { temperature },
     };
     const res = await netFetch("Gemini", url, {
-      method: "POST",
+      method: "POST", signal: settings.signal,
       headers: { "Content-Type": "application/json", "x-goog-api-key": settings.geminiKey },
       body: JSON.stringify(body),
     });
@@ -136,7 +140,7 @@ SPEC>>>
 
   async function callClaude(settings, system, messages, temperature, model) {
     const res = await netFetch("Claude", "https://api.anthropic.com/v1/messages", {
-      method: "POST",
+      method: "POST", signal: settings.signal,
       headers: {
         "Content-Type": "application/json",
         "x-api-key": settings.claudeKey,
@@ -173,7 +177,7 @@ SPEC>>>
     let res;
     try {
       res = await fetch(cfg.url, {
-        method: "POST",
+        method: "POST", signal: settings.signal,
         headers: Object.assign({ "Content-Type": "application/json", "Authorization": `Bearer ${settings[cfg.key]}` },
           cfg.headers ? cfg.headers() : {}),
         // temperature не передаём: часть новых моделей её не принимает
@@ -184,6 +188,7 @@ SPEC>>>
         }),
       });
     } catch (err) {
+      if (err && err.name === "AbortError") throw abortErr();
       const e = new Error(`${cfg.name}: нет связи с сервером (${err.message}). ` +
         "Проверьте интернет; если интернет есть — сервис может не принимать запросы прямо из браузера.");
       e.network = true;
@@ -214,7 +219,49 @@ SPEC>>>
   }
 
   function modelLabel(settings, role) {
-    return modelOfProvider(settings, providerFor(settings, role));
+    const c = candidates(settings, role)[0];
+    return c ? c.model : modelOfProvider(settings, providerFor(settings, role));
+  }
+
+  // Известные модели (если список ещё не загружен у провайдера)
+  const KNOWN_MODELS = {
+    gemini: ["gemini-3.6-flash", "gemini-flash-latest", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"],
+    openrouter: ["openrouter/free", "google/gemma-4-31b-it:free", "nvidia/nemotron-3-super-120b-a12b:free"],
+    claude: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
+    openai: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-5.5", "chat-latest"],
+    grok: ["grok-4.6", "grok-latest"],
+  };
+
+  /** Загружает список доступных моделей у провайдера (только текстовые чат-модели). */
+  async function listModels(settings, provider) {
+    const get = async (url, headers) => {
+      const res = await netFetch(provider, url, { headers, signal: settings.signal });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw httpError(provider, res.status, (data.error && (data.error.message || data.error)) || "ошибка запроса");
+      return data;
+    };
+    let ids = [];
+    if (provider === "gemini") {
+      const d = await get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { "x-goog-api-key": settings.geminiKey });
+      ids = (d.models || [])
+        .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+        .map((m) => String(m.name).replace(/^models\//, ""))
+        .filter((id) => /gemini/.test(id) && !/tts|image|live|audio|embedding|vision|robotics|computer-use|transcribe/.test(id));
+    } else if (provider === "openrouter") {
+      const d = await get("https://openrouter.ai/api/v1/models", { "Authorization": `Bearer ${settings.openrouterKey}` });
+      ids = ["openrouter/free"].concat((d.data || []).map((m) => m.id).filter((id) => /:free$/.test(id)));
+    } else if (provider === "claude") {
+      const d = await get("https://api.anthropic.com/v1/models?limit=100", {
+        "x-api-key": settings.claudeKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" });
+      ids = (d.data || []).map((m) => m.id);
+    } else if (provider === "openai") {
+      const d = await get("https://api.openai.com/v1/models", { "Authorization": `Bearer ${settings.openaiKey}` });
+      ids = (d.data || []).map((m) => m.id).filter((id) => /^(gpt|chat|o\d)/.test(id) && !/audio|realtime|image|transcribe|tts|search|embedding/.test(id));
+    } else if (provider === "grok") {
+      const d = await get("https://api.x.ai/v1/models", { "Authorization": `Bearer ${settings.grokKey}` });
+      ids = (d.data || []).map((m) => m.id).filter((id) => /grok/.test(id) && !/image|imagine|voice/.test(id));
+    }
+    return Array.from(new Set(ids)).sort((a, b) => a.localeCompare(b));
   }
 
   // Запасные модели на случай перегрузки основной (повторы не дублируются).
@@ -223,14 +270,43 @@ SPEC>>>
   const OPENAI_FALLBACKS = ["gpt-5.5", "chat-latest"];
   const GROK_FALLBACKS = ["grok-latest", "grok-4"];
   const OPENROUTER_FALLBACKS = ["openrouter/free", "google/gemma-4-31b-it:free"];
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function sleep(ms, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal && signal.aborted) { reject(abortErr()); return; }
+      const t = setTimeout(resolve, ms);
+      if (signal) signal.addEventListener("abort", () => { clearTimeout(t); reject(abortErr()); }, { once: true });
+    });
+  }
 
+  function parseManual(v) {
+    if (!v) return null;
+    const i = String(v).indexOf("|");
+    return i > 0 ? { provider: v.slice(0, i), model: v.slice(i + 1) } : null;
+  }
+
+  /**
+   * Порядок моделей для роли.
+   * Авто: провайдер роли → его модель → запасные модели → другие провайдеры.
+   * Вручную: выбранная модель; дальше запасные, только если они не отключены (settings.fallbacks === false).
+   */
   function candidates(settings, role) {
-    const first = providerFor(settings, role);
     const list = [];
     const add = (provider, models) => models.forEach((m) => {
       if (m && !list.some((c) => c.provider === provider && c.model === m)) list.push({ provider, model: m });
     });
+    const useFallbacks = settings.fallbacks !== false;
+    if (settings.modelMode === "manual") {
+      const m = parseManual(settings.manual && settings.manual[role]);
+      if (m && KEY_OF[m.provider] && hasKey(settings, m.provider)) {
+        add(m.provider, [m.model]);
+        if (!useFallbacks) return list;
+      }
+    }
+    const first = providerFor(settings, role);
+    if (!useFallbacks) {
+      if (!list.length) add(first, [modelOfProvider(settings, first)]);
+      return list;
+    }
     const fallbacks = { gemini: GEMINI_FALLBACKS, claude: CLAUDE_FALLBACKS, openai: OPENAI_FALLBACKS, grok: GROK_FALLBACKS, openrouter: OPENROUTER_FALLBACKS };
     [first].concat(PROVIDERS.filter((p) => p !== first)).forEach((p) => {
       if (hasKey(settings, p)) add(p, [modelOfProvider(settings, p)].concat(fallbacks[p]));
@@ -249,11 +325,13 @@ SPEC>>>
     for (const c of candidates(settings, role)) {
       if (lastErr) notify(`${lastErr.message.split(":")[0]} недоступен — пробую ${c.model}`);
       for (let attempt = 0; attempt <= delays.length; attempt++) {
+        checkAbort(settings);
         try {
           if (c.provider === "claude") return await callClaude(settings, system, messages, temperature, c.model);
           if (COMPAT[c.provider]) return await callCompat(c.provider, settings, system, messages, c.model);
           return await callGemini(settings, system, messages, temperature, c.model);
         } catch (err) {
+          if (err && err.name === "AbortError") throw err;
           lastErr = err;
           if (!isRetryable(err)) {
             // ошибка конкретной модели (нет доступа / не найдена) — пробуем следующую, иначе сразу наверх
@@ -262,7 +340,7 @@ SPEC>>>
           }
           if (attempt < delays.length) {
             notify(`${c.model} перегружен или не отвечает — повтор через ${Math.round(delays[attempt] / 1000)} с`);
-            await sleep(delays[attempt]);
+            await sleep(delays[attempt], settings.signal);
           }
         }
       }
@@ -331,7 +409,7 @@ SPEC>>>
     const req = `ТРЕБОВАНИЯ:\n${spec.requirements}` + filesBlock(files, 3000);
     const file = `${spec.module}.py`;
     const maxFix = Math.max(0, settings.maxFixRounds == null ? DEFAULTS.maxFixRounds : settings.maxFixRounds);
-    const one = (role, prompt, t) => ask(settings, role, ROLE_SYSTEM[role], [{ role: "user", content: prompt }], t);
+    const one = (role, prompt, t) => { checkAbort(settings); return ask(settings, role, ROLE_SYSTEM[role], [{ role: "user", content: prompt }], t); };
 
     // 1. Разработчик пишет
     ev("Разработчик", `пишет ${file} (${modelLabel(settings, "developer")})`);
@@ -387,6 +465,7 @@ SPEC>>>
           ev("pytest", lastLine(output) + (ok ? " ✅" : " ❌"));
         }
       } catch (err) {
+        if (err && err.name === "AbortError") throw err;
         testsRan = testsRan || false;
         output = `Тесты не удалось запустить: ${err.message}`;
         ev("pytest", output);
@@ -404,7 +483,7 @@ SPEC>>>
   }
 
   var api = { RETRY_DELAYS: [3000, 8000, 20000], onNotice: null, isRetryable, DEFAULTS, CAPTAIN_SYSTEM, parseSpec, stripSpec, extractCode, verdictOf, providerFor,
-    captainReply, captainExplain, runTeam, checkKey, ask, lastLine };
+    captainReply, captainExplain, runTeam, checkKey, ask, lastLine, listModels, KNOWN_MODELS, parseManual, abortErr, candidates, PROVIDERS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Core = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -24,6 +24,7 @@
       grokModel: C.DEFAULTS.grokModel, openrouterModel: C.DEFAULTS.openrouterModel,
       roles: Object.assign({}, C.DEFAULTS.roles), maxFixRounds: C.DEFAULTS.maxFixRounds, runTests: true,
       chat: [], spec: null, result: null, files: [], theme: "auto", glass: true, motion: true,
+      modelMode: "auto", manual: {}, fallbacks: true, modelLists: {},
     }, s);
   }
   // ---------------------------------------------------------------- несколько чатов
@@ -194,11 +195,27 @@
   }
 
   let busy = false;
-  function setBusy(b) {
-    busy = b;
-    $("#run-btn").disabled = b;
-    $("#chat-form button").disabled = b;
+  let controller = null;   // AbortController текущей работы (кнопка «Стоп»)
+  let busyKind = null;     // "chat" | "team"
+  function setBusy(b, kind) {
+    busy = b; busyKind = b ? kind : null;
+    const run = $("#run-btn"), send = $("#chat-form button[type=submit]");
+    run.disabled = b && kind !== "team";
+    run.classList.toggle("stop", b && kind === "team");
+    if (b && kind === "team") run.textContent = "⏹ Остановить команду";
+    else if (state.spec) run.textContent = `▶ Запустить команду (${state.spec.module}.py)`;
+    send.disabled = b && kind !== "chat";
+    send.classList.toggle("stop", b && kind === "chat");
+    send.textContent = b && kind === "chat" ? "⏹" : "➤";
+    send.setAttribute("aria-label", b && kind === "chat" ? "Остановить" : "Отправить");
+    $("#chat-form").classList.toggle("busy", b);
   }
+  function stopWork() {
+    if (controller) controller.abort();
+    if (busyKind === "team" && window.PyRunner && window.PyRunner.cancel) window.PyRunner.cancel();
+  }
+  const STOP_MSG = "⏹ Остановлено вами. Техзадание сохранено — можно запустить снова.";
+  const isAbort = (err) => err && err.name === "AbortError";
   function needKey() {
     if (state.geminiKey || state.claudeKey || state.openaiKey || state.grokKey || state.openrouterKey) return false;
     bubble("assistant", md("Сначала добавьте API-ключ в разделе **⚙️ Настройки** (ключ Gemini бесплатный)."), "error");
@@ -274,8 +291,9 @@
     e.preventDefault();
     const text = $("#chat-input").value.trim();
     if (pending.some((f) => f.loading)) return;
+    if (busy) { if (busyKind === "chat") stopWork(); return; }
     const files = pending.filter((f) => !f.error);
-    if ((!text && !files.length) || busy || needKey()) return;
+    if ((!text && !files.length) || needKey()) return;
     $("#chat-input").value = ""; $("#chat-input").style.height = "auto";
     pending = []; renderPending();
     const content = [text || "Посмотри прикреплённые файлы."].concat(files.map(fileMessage)).join("\n\n");
@@ -287,47 +305,65 @@
     });
     save(); renderChat();
     const thinking = bubble("assistant", "Капитан думает…", "thinking");
-    setBusy(true);
+    controller = new AbortController();
+    setBusy(true, "chat");
     C.onNotice = (m) => { thinking.textContent = `Капитан думает… (${m})`; };
     try {
-      const answer = await C.captainReply(state, historyForModel());
+      const answer = await C.captainReply(Object.assign({}, state, { signal: controller.signal }), historyForModel());
       state.chat.push({ role: "assistant", content: answer });
       const spec = C.parseSpec(answer);
       if (spec) state.spec = spec;
     } catch (err) {
-      state.chat.push({ role: "assistant", content: `⚠️ ${err.message}\n\nПроверьте ключ в Настройках.`, error: true });
+      state.chat.push(isAbort(err)
+        ? { role: "assistant", content: "⏹ Остановлено вами. Можно написать Капитану снова.", error: true }
+        : { role: "assistant", content: `⚠️ ${err.message}\n\nПроверьте ключ в Настройках.`, error: true });
     }
-    C.onNotice = null;
+    C.onNotice = null; controller = null;
     thinking.remove(); setBusy(false); save(); renderChat(); renderChatList();
   });
 
+  function log0(text) {
+    const d = document.createElement("div"); d.textContent = text;
+    const prog = $("#progress"); prog.appendChild(d); prog.scrollTop = prog.scrollHeight;
+  }
   $("#run-btn").addEventListener("click", async () => {
-    if (!state.spec || busy || needKey()) return;
-    setBusy(true);
+    if (busy) { if (busyKind === "team") { stopWork(); log0("⏹ Останавливаю…"); } return; }
+    if (!state.spec || needKey()) return;
+    controller = new AbortController();
+    const signal = controller.signal;
+    const settings = Object.assign({}, state, { signal });
+    setBusy(true, "team");
     const prog = $("#progress");
     prog.innerHTML = ""; prog.classList.remove("hidden");
-    const icons = { "Сеть": "⏳", "Файлы": "📎", "Разработчик": "👨‍💻", "Ревьюер": "🔍", "Тестировщик": "🧪", "pytest": "⚙️", "Готово": "🏁", "Капитан": "🧭" };
+    const icons = { "Сеть": "⏳", "Файлы": "📎", "Разработчик": "👨‍💻", "Ревьюер": "🔍", "Тестировщик": "🧪", "pytest": "⚙️", "Готово": "🏁", "Капитан": "🧭", "Стоп": "⏹" };
     const log = (s, m) => {
       const d = document.createElement("div");
       d.innerHTML = `${icons[s] || "•"} <b>${esc(s)}</b> — ${esc(m)}`;
       prog.appendChild(d); prog.scrollTop = prog.scrollHeight;
     };
     try {
-      const runner = state.runTests && window.PyRunner && typeof Worker !== "undefined" ? window.PyRunner.runTests : null;
+      const py = state.runTests && window.PyRunner && typeof Worker !== "undefined" ? window.PyRunner.runTests : null;
+      // запуск тестов тоже прерывается кнопкой «Стоп»
+      const runner = py && ((...a) => new Promise((resolve, reject) => {
+        if (signal.aborted) { reject(C.abortErr()); return; }
+        signal.addEventListener("abort", () => reject(C.abortErr()), { once: true });
+        py(...a).then(resolve, reject);
+      }));
       C.onNotice = (m) => log("Сеть", m);
       if ((state.files || []).length) log("Файлы", state.files.map((f) => f.workName).join(", ") + " — переданы команде");
-      const res = await C.runTeam(state, state.spec, log, runner, state.files || []);
+      const res = await C.runTeam(settings, state.spec, log, runner, state.files || []);
       state.result = res;
       renderResult();
       log("Капитан", "разбирает результат…");
       const history = historyForModel();
-      const text = await C.captainExplain(state, history, res);
+      const text = await C.captainExplain(settings, history, res);
       state.chat.push({ role: "assistant", content: text + "\n\n👉 Код и тесты — во вкладке **📦 Результат**." });
       $('.nav[data-view="result"] span').innerHTML = 'Результат <i class="dot"></i>';
     } catch (err) {
-      state.chat.push({ role: "assistant", content: `⚠️ Команда остановилась: ${err.message}\n\nТехзадание сохранено — нажмите «▶ Запустить команду» ещё раз, когда модель освободится.`, error: true });
+      if (isAbort(err)) { log("Стоп", "остановлено"); state.chat.push({ role: "assistant", content: STOP_MSG, error: true }); }
+      else state.chat.push({ role: "assistant", content: `⚠️ Команда остановилась: ${err.message}\n\nТехзадание сохранено — нажмите «▶ Запустить команду» ещё раз, когда модель освободится.`, error: true });
     }
-    C.onNotice = null;
+    C.onNotice = null; controller = null;
     setBusy(false); save(); renderChat(); renderChatList();
     setTimeout(() => prog.classList.add("hidden"), 4000);
   });
@@ -377,19 +413,49 @@
   }));
 
   // ---------------------------------------------------------------- настройки
+  const PNAMES = { gemini: "Gemini", claude: "Claude", openai: "GPT", grok: "Grok", openrouter: "OpenRouter" };
+  const PORDER = ["gemini", "openrouter", "claude", "openai", "grok"];
+  const keyed = () => PORDER.filter((p) => state[p + "Key"]);
+  const ROLE_NAMES = { captain: "Капитан", developer: "Разработчик", reviewer: "Ревьюер", tester: "Тестировщик" };
   function fillRoleSelects() {
-    const opts = [];
-    if (state.geminiKey) opts.push(["gemini", "Gemini"]);
-    if (state.claudeKey) opts.push(["claude", "Claude"]);
-    if (state.openaiKey) opts.push(["openai", "GPT"]);
-    if (state.grokKey) opts.push(["grok", "Grok"]);
-    if (state.openrouterKey) opts.push(["openrouter", "OpenRouter"]);
-    if (!opts.length) opts.push(["gemini", "Gemini (нет ключа)"]);
+    const manual = state.modelMode === "manual";
+    $$("#mode-seg .seg").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.modelMode));
+    $("#manual-tools").hidden = !manual;
+    $("#fallback-toggle").checked = state.fallbacks !== false;
+    $("#mode-hint").textContent = manual
+      ? "Вы сами выбираете модель для каждого агента. Списки можно обновить у провайдеров кнопкой ниже."
+      : "Приложение само берёт модель провайдера и при перегрузке переключается на запасные.";
+    if (!manual) {
+      const opts = keyed().map((p) => [p, PNAMES[p]]);
+      if (!opts.length) opts.push(["gemini", "Gemini (нет ключа)"]);
+      $$("select[data-role]").forEach((s) => {
+        s.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+        const want = state.roles[s.dataset.role];
+        s.value = opts.some(([v]) => v === want) ? want : opts[0][0];
+      });
+      return;
+    }
+    const provs = keyed();
     $$("select[data-role]").forEach((s) => {
-      s.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
-      const want = state.roles[s.dataset.role];
-      s.value = opts.some(([v]) => v === want) ? want : opts[0][0];
+      const role = s.dataset.role;
+      if (!provs.length) { s.innerHTML = '<option value="">Сначала добавьте ключ</option>'; return; }
+      let cur = state.manual[role];
+      const m = C.parseManual(cur);
+      if (!m || !provs.includes(m.provider)) {
+        const c = C.candidates(Object.assign({}, state, { modelMode: "auto" }), role)[0];
+        cur = state.manual[role] = c ? `${c.provider}|${c.model}` : `${provs[0]}|${C.KNOWN_MODELS[provs[0]][0]}`;
+      }
+      s.innerHTML = provs.map((p) => {
+        const list = (state.modelLists[p] && state.modelLists[p].length ? state.modelLists[p] : C.KNOWN_MODELS[p]).slice();
+        const cm = C.parseManual(cur);
+        if (cm && cm.provider === p && !list.includes(cm.model)) list.unshift(cm.model);
+        return `<optgroup label="${PNAMES[p]}">` +
+          list.map((id) => `<option value="${esc(p + "|" + id)}">${esc(id)}</option>`).join("") +
+          `<option value="__custom__|${p}">✏️ Другая модель ${PNAMES[p]}…</option></optgroup>`;
+      }).join("");
+      s.value = cur;
     });
+    save();
   }
   function renderSettings() {
     $("#gemini-key").value = ""; $("#claude-key").value = ""; $("#openai-key").value = "";
@@ -443,7 +509,38 @@
     }
     st.innerHTML = lines.join("<br>") || '<span class="err">Сначала сохраните ключ</span>';
   });
-  $$("select[data-role]").forEach((s) => s.addEventListener("change", () => { state.roles[s.dataset.role] = s.value; save(); }));
+  $$("select[data-role]").forEach((s) => s.addEventListener("change", () => {
+    const role = s.dataset.role;
+    if (state.modelMode !== "manual") { state.roles[role] = s.value; save(); return; }
+    if (s.value.startsWith("__custom__|")) {
+      const p = s.value.split("|")[1];
+      const id = (prompt(`ID модели ${PNAMES[p]} для роли «${ROLE_NAMES[role]}»:`, "") || "").trim();
+      if (id) state.manual[role] = `${p}|${id}`;
+    } else state.manual[role] = s.value;
+    save(); fillRoleSelects();
+  }));
+  $$("#mode-seg .seg").forEach((b) => b.addEventListener("click", () => {
+    state.modelMode = b.dataset.mode; save(); fillRoleSelects();
+  }));
+  $("#fallback-toggle").addEventListener("change", (e) => { state.fallbacks = e.target.checked; save(); });
+  $("#refresh-models").addEventListener("click", async () => {
+    const st = $("#models-status"), btn = $("#refresh-models");
+    const provs = keyed();
+    if (!provs.length) { st.innerHTML = '<span class="err">Сначала сохраните ключ</span>'; return; }
+    btn.disabled = true;
+    const lines = [];
+    for (const p of provs) {
+      st.innerHTML = lines.join("<br>") + (lines.length ? "<br>" : "") + `Загружаю ${PNAMES[p]}…`;
+      try {
+        const ids = await C.listModels(state, p);
+        if (ids.length) state.modelLists[p] = ids;
+        const n = ids.length, w = n % 10 === 1 && n % 100 !== 11 ? "модель" : [2,3,4].includes(n % 10) && ![12,13,14].includes(n % 100) ? "модели" : "моделей";
+        lines.push(`<span class="ok">${PNAMES[p]}: ${n} ${w}</span>`);
+      } catch (e) { lines.push(`<span class="err">${PNAMES[p]}: ${esc(e.message)}</span>`); }
+    }
+    st.innerHTML = lines.join("<br>");
+    btn.disabled = false; save(); fillRoleSelects();
+  });
   $("#max-rounds").addEventListener("change", (e) => { state.maxFixRounds = Number(e.target.value); save(); });
   $("#run-tests").addEventListener("change", (e) => { state.runTests = e.target.checked; save(); });
   $("#warmup").addEventListener("click", async () => {
