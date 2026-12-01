@@ -23,7 +23,7 @@
       geminiModel: C.DEFAULTS.geminiModel, claudeModel: C.DEFAULTS.claudeModel, openaiModel: C.DEFAULTS.openaiModel,
       grokModel: C.DEFAULTS.grokModel, openrouterModel: C.DEFAULTS.openrouterModel,
       roles: Object.assign({}, C.DEFAULTS.roles), maxFixRounds: C.DEFAULTS.maxFixRounds, runTests: true,
-      chat: [], spec: null, result: null, files: [],
+      chat: [], spec: null, result: null, files: [], theme: "auto", glass: true,
     }, s);
   }
   // ---------------------------------------------------------------- несколько чатов
@@ -338,7 +338,10 @@
     $("#max-rounds").value = String(state.maxFixRounds);
     $("#run-tests").checked = !!state.runTests;
     fillRoleSelects();
-    $("#key-status").innerHTML = `Gemini: ${state.geminiKey ? "✅" : "❌"} · Claude: ${state.claudeKey ? "✅" : "—"} · GPT: ${state.openaiKey ? "✅" : "—"} · Grok: ${state.grokKey ? "✅" : "—"} · OpenRouter: ${state.openrouterKey ? "✅" : "—"}`;
+    if (state.claudeKey || state.openaiKey || state.grokKey) $("#paid-keys").open = true;
+    const mark = (k) => (state[k] ? "✅" : "—");
+    $("#key-status").innerHTML = `🆓 Gemini ${mark("geminiKey")} · OpenRouter ${mark("openrouterKey")}<br>` +
+      `💳 Claude ${mark("claudeKey")} · GPT ${mark("openaiKey")} · Grok ${mark("grokKey")}`;
   }
   $("#save-keys").addEventListener("click", () => {
     const g = $("#gemini-key").value.trim().replace(/^["']|["']$/g, "");
@@ -381,6 +384,26 @@
     catch (e) { st.innerHTML = `<span class="err">Не удалось: ${esc(e.message)}</span>`; }
     b.disabled = false;
   });
+
+  // ---------------------------------------------------------------- оформление: тема и стекло
+  const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  function applyTheme() {
+    const root = document.documentElement;
+    root.dataset.theme = state.theme || "auto";
+    root.dataset.glass = state.glass === false ? "off" : "on";
+    const dark = state.theme === "dark" || (state.theme !== "light" && darkQuery && darkQuery.matches);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", dark ? "#111830" : "#2b4a9c");
+    $$("[data-theme-choice]").forEach((b) => {
+      const on = b.dataset.themeChoice === (state.theme || "auto");
+      b.classList.toggle("active", on); b.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    $("#glass-toggle").checked = state.glass !== false;
+  }
+  $$("[data-theme-choice]").forEach((b) => b.addEventListener("click", () => { state.theme = b.dataset.themeChoice; save(); applyTheme(); }));
+  $("#glass-toggle").addEventListener("change", (e) => { state.glass = e.target.checked; save(); applyTheme(); });
+  if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", applyTheme);
+  applyTheme();
 
   // ---------------------------------------------------------------- установка (PWA)
   let installEvent = null;

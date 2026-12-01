@@ -4,14 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f3a5f">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="Команда ИИ-агентов: Капитан, Разработчик, Ревьюер и Тестировщик пишут и проверяют Python-код.">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <title>Команда ИИ-агентов</title>
+  <script>
+    try {
+      var s = JSON.parse(localStorage.getItem("komanda-ai-v1") || "{}");
+      document.documentElement.dataset.theme = s.theme || "auto";
+      document.documentElement.dataset.glass = s.glass === false ? "off" : "on";
+    } catch (e) { document.documentElement.dataset.theme = "auto"; document.documentElement.dataset.glass = "on"; }
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div class="bg" aria-hidden="true"><i></i><i></i><i></i></div>
   <header class="top">
     <span class="logo">🤖</span>
     <div>
@@ -74,27 +83,47 @@
     <section id="view-settings" class="view">
       <div class="card">
         <h2>🔑 API-ключи</h2>
-        <p class="hint">Ключи хранятся только на этом устройстве. Никому их не показывайте.</p>
-        <label>Gemini — бесплатно: aistudio.google.com/apikey
-          <input id="gemini-key" type="password" autocomplete="off" placeholder="вставьте ключ">
-        </label>
-        <label>Claude — console.anthropic.com (необязательно)
-          <input id="claude-key" type="password" autocomplete="off" placeholder="необязательно">
-        </label>
-        <label>GPT (OpenAI) — platform.openai.com (необязательно)
-          <input id="openai-key" type="password" autocomplete="off" placeholder="необязательно">
-        </label>
-        <label>Grok (xAI) — console.x.ai (необязательно)
-          <input id="grok-key" type="password" autocomplete="off" placeholder="необязательно">
-        </label>
-        <label>OpenRouter — бесплатно: openrouter.ai/settings/keys (необязательно)
-          <input id="openrouter-key" type="password" autocomplete="off" placeholder="необязательно">
-        </label>
+        <p class="hint">Ключи хранятся только на этом устройстве. Никому их не показывайте. Достаточно одного бесплатного ключа; второй ключ — запасной «двигатель» на случай перегрузки.</p>
+
+        <div class="key-group free">
+          <div class="key-group-head"><span class="badge free">🆓 Бесплатные</span><span class="hint">без банковской карты</span></div>
+          <label>Gemini (Google) — <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>
+            <input id="gemini-key" type="password" autocomplete="off" placeholder="вставьте ключ">
+          </label>
+          <label>OpenRouter — <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">openrouter.ai/settings/keys</a>
+            <input id="openrouter-key" type="password" autocomplete="off" placeholder="необязательно">
+          </label>
+        </div>
+
+        <details class="key-group paid" id="paid-keys">
+          <summary><span class="badge paid">💳 Платные</span><span class="hint">нужно пополнить баланс у провайдера</span></summary>
+          <label>Claude (Anthropic) — <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a>
+            <input id="claude-key" type="password" autocomplete="off" placeholder="необязательно">
+          </label>
+          <label>GPT (OpenAI) — <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com</a>
+            <input id="openai-key" type="password" autocomplete="off" placeholder="необязательно">
+          </label>
+          <label>Grok (xAI) — <a href="https://console.x.ai" target="_blank" rel="noopener">console.x.ai</a>
+            <input id="grok-key" type="password" autocomplete="off" placeholder="необязательно">
+          </label>
+        </details>
+
         <div class="row">
           <button id="save-keys" class="btn primary">💾 Сохранить</button>
           <button id="check-keys" class="btn">🧪 Проверить</button>
         </div>
         <div id="key-status" class="status"></div>
+      </div>
+
+      <div class="card">
+        <h2>🎨 Оформление</h2>
+        <div class="segmented" role="radiogroup" aria-label="Тема">
+          <button class="seg" data-theme-choice="auto" role="radio">🌓 Авто</button>
+          <button class="seg" data-theme-choice="light" role="radio">☀️ Светлая</button>
+          <button class="seg" data-theme-choice="dark" role="radio">🌙 Тёмная</button>
+        </div>
+        <label class="check"><input type="checkbox" id="glass-toggle" checked> Стеклянный стиль (Glassmorphism)</label>
+        <p class="hint">«Авто» — как в настройках Windows или Android. Если телефон тормозит, выключите стеклянный стиль.</p>
       </div>
 
       <div class="card">
