@@ -277,11 +277,12 @@ code { font-family: ui-monospace, Consolas, monospace; }
   .nav.active { background: var(--user-bubble); color: var(--accent); }
   .msg { max-width: 100%; }
   .msg.user { max-width: 85%; }
-  #view-settings.active { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; align-content: start; align-items: start; }
-  #view-settings .card { margin-bottom: 16px; }
+  /* «кирпичная» раскладка: карточки встают друг под другом в колонках без пустот */
+  .settings-cols { column-count: 2; column-gap: 16px; }
+  .settings-cols .card { margin-bottom: 16px; break-inside: avoid; display: inline-block; width: 100%; }
 }
 @media (min-width: 1400px) {
-  #view-settings.active { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .settings-cols { column-count: 3; }
 }
 /* =====================================================================
    Анимации переходов
