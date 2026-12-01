@@ -44,5 +44,19 @@ const fail = (status, msg) => ({ ok: false, status, json: async () => ({ error: 
   global.fetch = async (url) => url.includes("x.ai") ? (() => { throw new TypeError("Failed to fetch"); })()
     : { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: "Gemini выручил" }] } }] }) };
   assert.strictEqual(await C.ask(GG, "captain", "s", [{ role: "user", content: "x" }]), "Gemini выручил");
-  console.log("ALL OPENAI/GROK TESTS PASSED");
+  // 9) OpenRouter: адрес, бесплатный роутер по умолчанию, латинский заголовок X-Title
+  let oreq = null;
+  global.fetch = async (url, opt) => { oreq = { url, opt, body: JSON.parse(opt.body) }; return okGPT("бесплатная модель"); };
+  const O = { openrouterKey: "sk-or-1", roles: { captain: "openrouter" } };
+  assert.strictEqual(await C.ask(O, "captain", "s", [{ role: "user", content: "x" }]), "бесплатная модель");
+  assert.strictEqual(oreq.url, "https://openrouter.ai/api/v1/chat/completions");
+  assert.strictEqual(oreq.body.model, "openrouter/free");
+  assert.strictEqual(oreq.opt.headers.Authorization, "Bearer sk-or-1");
+  assert.ok(/^[\x20-\x7e]+$/.test(oreq.opt.headers["X-Title"]));
+  // 10) Gemini перегружен → бесплатный OpenRouter подхватывает
+  const GO = { geminiKey: "g", geminiModel: "gm", openrouterKey: "o", roles: { developer: "gemini" } };
+  global.fetch = async (url) => url.includes("openrouter") ? okGPT("выручил OpenRouter")
+    : { ok: false, status: 503, json: async () => ({ error: { message: "high demand" } }) };
+  assert.strictEqual(await C.ask(GO, "developer", "s", [{ role: "user", content: "x" }]), "выручил OpenRouter");
+  console.log("ALL OPENAI/GROK/OPENROUTER TESTS PASSED");
 })();

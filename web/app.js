@@ -19,9 +19,9 @@
     let s = {};
     try { s = JSON.parse(localStorage.getItem(STORE) || "{}"); } catch (e) { s = {}; }
     return Object.assign({
-      geminiKey: "", claudeKey: "", openaiKey: "", grokKey: "",
+      geminiKey: "", claudeKey: "", openaiKey: "", grokKey: "", openrouterKey: "",
       geminiModel: C.DEFAULTS.geminiModel, claudeModel: C.DEFAULTS.claudeModel, openaiModel: C.DEFAULTS.openaiModel,
-      grokModel: C.DEFAULTS.grokModel,
+      grokModel: C.DEFAULTS.grokModel, openrouterModel: C.DEFAULTS.openrouterModel,
       roles: Object.assign({}, C.DEFAULTS.roles), maxFixRounds: C.DEFAULTS.maxFixRounds, runTests: true,
       chat: [], spec: null, result: null, files: [],
     }, s);
@@ -155,7 +155,7 @@
     $("#chat-form button").disabled = b;
   }
   function needKey() {
-    if (state.geminiKey || state.claudeKey || state.openaiKey || state.grokKey) return false;
+    if (state.geminiKey || state.claudeKey || state.openaiKey || state.grokKey || state.openrouterKey) return false;
     bubble("assistant", md("Сначала добавьте API-ключ в разделе **⚙️ Настройки** (ключ Gemini бесплатный)."), "error");
     return true;
   }
@@ -314,6 +314,7 @@
     if (state.claudeKey) opts.push(["claude", "Claude"]);
     if (state.openaiKey) opts.push(["openai", "GPT"]);
     if (state.grokKey) opts.push(["grok", "Grok"]);
+    if (state.openrouterKey) opts.push(["openrouter", "OpenRouter"]);
     if (!opts.length) opts.push(["gemini", "Gemini (нет ключа)"]);
     $$("select[data-role]").forEach((s) => {
       s.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
@@ -328,13 +329,16 @@
     $("#grok-key").value = "";
     $("#grok-key").placeholder = state.grokKey ? "✅ сохранён (введите новый, чтобы заменить)" : "необязательно";
     $("#grok-model").value = state.grokModel || C.DEFAULTS.grokModel;
+    $("#openrouter-key").value = "";
+    $("#openrouter-key").placeholder = state.openrouterKey ? "✅ сохранён (введите новый, чтобы заменить)" : "необязательно";
+    $("#openrouter-model").value = state.openrouterModel || C.DEFAULTS.openrouterModel;
     $("#gemini-key").placeholder = state.geminiKey ? "✅ сохранён (введите новый, чтобы заменить)" : "вставьте ключ";
     $("#claude-key").placeholder = state.claudeKey ? "✅ сохранён (введите новый, чтобы заменить)" : "необязательно";
     $("#gemini-model").value = state.geminiModel; $("#claude-model").value = state.claudeModel;
     $("#max-rounds").value = String(state.maxFixRounds);
     $("#run-tests").checked = !!state.runTests;
     fillRoleSelects();
-    $("#key-status").innerHTML = `Gemini: ${state.geminiKey ? "✅" : "❌"} · Claude: ${state.claudeKey ? "✅" : "—"} · GPT: ${state.openaiKey ? "✅" : "—"} · Grok: ${state.grokKey ? "✅" : "—"}`;
+    $("#key-status").innerHTML = `Gemini: ${state.geminiKey ? "✅" : "❌"} · Claude: ${state.claudeKey ? "✅" : "—"} · GPT: ${state.openaiKey ? "✅" : "—"} · Grok: ${state.grokKey ? "✅" : "—"} · OpenRouter: ${state.openrouterKey ? "✅" : "—"}`;
   }
   $("#save-keys").addEventListener("click", () => {
     const g = $("#gemini-key").value.trim().replace(/^["']|["']$/g, "");
@@ -342,22 +346,24 @@
     const o = $("#openai-key").value.trim().replace(/^["']|["']$/g, "");
     const x = $("#grok-key").value.trim().replace(/^["']|["']$/g, "");
     if (x) state.grokKey = x;
+    const r = $("#openrouter-key").value.trim().replace(/^["']|["']$/g, "");
+    if (r) state.openrouterKey = r;
     if (g) state.geminiKey = g;
     if (c) state.claudeKey = c;
     if (o) state.openaiKey = o;
     // если Gemini нет, роли по умолчанию переходят на доступного провайдера
     if (!state.geminiKey) {
-      const p = state.claudeKey ? "claude" : state.openaiKey ? "openai" : state.grokKey ? "grok" : null;
+      const p = state.claudeKey ? "claude" : state.openaiKey ? "openai" : state.grokKey ? "grok" : state.openrouterKey ? "openrouter" : null;
       if (p) Object.keys(state.roles).forEach((k) => { if (state.roles[k] === "gemini") state.roles[k] = p; });
     }
     save(); renderSettings();
-    $("#key-status").innerHTML += g || c || o || x ? '<br><span class="ok">Сохранено</span>' : '<br><span class="err">Поля пустые</span>';
+    $("#key-status").innerHTML += g || c || o || x || r ? '<br><span class="ok">Сохранено</span>' : '<br><span class="err">Поля пустые</span>';
   });
   $("#check-keys").addEventListener("click", async () => {
     const st = $("#key-status");
     const lines = [];
-    const names = { gemini: "Gemini", claude: "Claude", openai: "GPT", grok: "Grok" };
-    for (const p of ["gemini", "claude", "openai", "grok"]) {
+    const names = { gemini: "Gemini", claude: "Claude", openai: "GPT", grok: "Grok", openrouter: "OpenRouter" };
+    for (const p of ["gemini", "claude", "openai", "grok", "openrouter"]) {
       if (!state[p + "Key"]) continue;
       st.innerHTML = lines.join("<br>") + `<br>Проверяю ${names[p]}…`;
       try { await C.checkKey(state, p); lines.push(`<span class="ok">${names[p]}: работает ✅</span>`); }
@@ -402,6 +408,7 @@
   $("#claude-model").addEventListener("change", (e) => { state.claudeModel = e.target.value.trim() || C.DEFAULTS.claudeModel; save(); });
   $("#openai-model").addEventListener("change", (e) => { state.openaiModel = e.target.value.trim() || C.DEFAULTS.openaiModel; save(); });
   $("#grok-model").addEventListener("change", (e) => { state.grokModel = e.target.value.trim() || C.DEFAULTS.grokModel; save(); });
+  $("#openrouter-model").addEventListener("change", (e) => { state.openrouterModel = e.target.value.trim() || C.DEFAULTS.openrouterModel; save(); });
   function notBusy() {
     if (busy) { closeDrawer(); alert("Подождите: Капитан или команда ещё работают в текущем чате."); return false; }
     return true;
@@ -468,7 +475,7 @@
     syncActive();
     const data = { format: EXPORT_FORMAT, version: 1, exported: new Date().toISOString(),
       chats: state.chats.filter((c) => c.chat.length || c.result) };
-    if (withKeys) data.keys = { geminiKey: state.geminiKey, claudeKey: state.claudeKey, openaiKey: state.openaiKey, grokKey: state.grokKey };
+    if (withKeys) data.keys = { geminiKey: state.geminiKey, claudeKey: state.claudeKey, openaiKey: state.openaiKey, grokKey: state.grokKey, openrouterKey: state.openrouterKey };
     return data;
   }
   $("#export-chats").addEventListener("click", async () => {
@@ -515,6 +522,7 @@
       if (data.keys.claudeKey && !state.claudeKey) { state.claudeKey = data.keys.claudeKey; keys++; }
       if (data.keys.openaiKey && !state.openaiKey) { state.openaiKey = data.keys.openaiKey; keys++; }
       if (data.keys.grokKey && !state.grokKey) { state.grokKey = data.keys.grokKey; keys++; }
+      if (data.keys.openrouterKey && !state.openrouterKey) { state.openrouterKey = data.keys.openrouterKey; keys++; }
     }
     // пустой текущий чат больше не нужен, если пришли новые
     const cur = current();
@@ -545,5 +553,5 @@
 
   // ---------------------------------------------------------------- старт
   renderChat(); renderResult(); renderSettings(); renderChatList();
-  if (!state.geminiKey && !state.claudeKey && !state.openaiKey && !state.grokKey) show("settings");
+  if (!state.geminiKey && !state.claudeKey && !state.openaiKey && !state.grokKey && !state.openrouterKey) show("settings");
 })();

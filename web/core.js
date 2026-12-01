@@ -10,6 +10,7 @@
     claudeModel: "claude-sonnet-5-5",
     openaiModel: "gpt-6.2-sol",
     grokModel: "grok-4.6",
+    openrouterModel: "openrouter/free",
     roles: { captain: "gemini", developer: "gemini", reviewer: "gemini", tester: "gemini" },
     maxFixRounds: 2,
   };
@@ -158,6 +159,10 @@ SPEC>>>
   const COMPAT = {
     openai: { name: "GPT", url: "https://api.openai.com/v1/chat/completions", key: "openaiKey", model: "openaiModel" },
     grok: { name: "Grok", url: "https://api.x.ai/v1/chat/completions", key: "grokKey", model: "grokModel" },
+    openrouter: { name: "OpenRouter", url: "https://openrouter.ai/api/v1/chat/completions", key: "openrouterKey", model: "openrouterModel",
+      // необязательные заголовки OpenRouter (только латиница — заголовки не принимают кириллицу)
+      headers: () => Object.assign({ "X-Title": "Komanda AI" },
+        typeof location !== "undefined" && location.origin && location.origin.startsWith("http") ? { "HTTP-Referer": location.origin } : {}) },
   };
 
   async function callCompat(provider, settings, system, messages, model) {
@@ -166,7 +171,8 @@ SPEC>>>
     try {
       res = await fetch(cfg.url, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${settings[cfg.key]}` },
+        headers: Object.assign({ "Content-Type": "application/json", "Authorization": `Bearer ${settings[cfg.key]}` },
+          cfg.headers ? cfg.headers() : {}),
         // temperature не передаём: часть новых моделей её не принимает
         body: JSON.stringify({
           model: model || settings[cfg.model] || DEFAULTS[cfg.model],
@@ -187,8 +193,8 @@ SPEC>>>
     return text;
   }
 
-  const PROVIDERS = ["gemini", "claude", "openai", "grok"];
-  const KEY_OF = { gemini: "geminiKey", claude: "claudeKey", openai: "openaiKey", grok: "grokKey" };
+  const PROVIDERS = ["gemini", "claude", "openai", "grok", "openrouter"];
+  const KEY_OF = { gemini: "geminiKey", claude: "claudeKey", openai: "openaiKey", grok: "grokKey", openrouter: "openrouterKey" };
   const hasKey = (settings, p) => !!settings[KEY_OF[p]];
 
   function providerFor(settings, role) {
@@ -213,6 +219,7 @@ SPEC>>>
   const CLAUDE_FALLBACKS = [];
   const OPENAI_FALLBACKS = ["gpt-5.5", "chat-latest"];
   const GROK_FALLBACKS = ["grok-latest", "grok-4"];
+  const OPENROUTER_FALLBACKS = ["openrouter/free", "google/gemma-4-31b-it:free"];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   function candidates(settings, role) {
@@ -221,7 +228,7 @@ SPEC>>>
     const add = (provider, models) => models.forEach((m) => {
       if (m && !list.some((c) => c.provider === provider && c.model === m)) list.push({ provider, model: m });
     });
-    const fallbacks = { gemini: GEMINI_FALLBACKS, claude: CLAUDE_FALLBACKS, openai: OPENAI_FALLBACKS, grok: GROK_FALLBACKS };
+    const fallbacks = { gemini: GEMINI_FALLBACKS, claude: CLAUDE_FALLBACKS, openai: OPENAI_FALLBACKS, grok: GROK_FALLBACKS, openrouter: OPENROUTER_FALLBACKS };
     [first].concat(PROVIDERS.filter((p) => p !== first)).forEach((p) => {
       if (hasKey(settings, p)) add(p, [modelOfProvider(settings, p)].concat(fallbacks[p]));
     });
@@ -260,7 +267,7 @@ SPEC>>>
     const providers = PROVIDERS.filter((p) => hasKey(settings, p)).length;
     const e = new Error((lastErr ? lastErr.message : "модель недоступна") +
       " — все попытки исчерпаны. Подождите несколько минут и запустите снова." +
-      (providers < 2 ? " Совет: добавьте в Настройках ключ второго провайдера (Claude, GPT или Grok) — тогда при перегрузке Gemini работу подхватит другая модель." : ""));
+      (providers < 2 ? " Совет: добавьте в Настройках ключ второго провайдера (например, бесплатный OpenRouter) — тогда при перегрузке работу подхватит другая модель." : ""));
     e.status = lastErr && lastErr.status;
     throw e;
   }
