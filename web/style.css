@@ -193,7 +193,13 @@ label.check input { width: auto; margin: 0; }
 .seg.active { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; box-shadow: 0 4px 14px rgba(59, 111, 245, .30); }
 
 /* ---------- результат ---------- */
-.empty { color: var(--muted); text-align: center; margin-top: 30vh; }
+.empty { text-align: center; margin: auto; max-width: 440px; padding: 28px 22px; border-radius: var(--radius);
+  background: var(--glass); border: 1px solid var(--stroke); box-shadow: var(--shadow);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%); backdrop-filter: blur(var(--blur)) saturate(150%); }
+.empty-icon { font-size: 44px; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .18)); }
+.empty h3 { margin: 8px 0 4px; font-size: 17px; }
+.empty .btn { margin-top: 12px; }
+#view-result.active > #result-empty:not(.hidden) { animation: fadeUp .3s var(--ease) both; }
 .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
 .metric { background: var(--glass); border: 1px solid var(--stroke); border-radius: 14px; padding: 8px; text-align: center; box-shadow: var(--shadow); }
 .metric span { display: block; font-size: 12px; color: var(--muted); }
@@ -250,8 +256,29 @@ code { font-family: ui-monospace, Consolas, monospace; }
 .ci-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ci-meta { font-size: 12px; color: var(--muted); }
 
-@media (min-width: 760px) {
-  main { max-width: 760px; width: 100%; margin: 0 auto; }
+/* ---------- широкий экран (ПК, планшет): боковая навигация ---------- */
+@media (min-width: 900px) {
+  body {
+    display: grid; grid-template-columns: 104px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "top top" "nav main";
+  }
+  .top { grid-area: top; padding-left: 22px; }
+  main { grid-area: main; width: 100%; max-width: 940px; margin: 0 auto; }
+  .view { padding: 20px 24px; }
+  .bottom {
+    grid-area: nav; flex-direction: column; justify-content: flex-start; gap: 6px; padding: 16px 10px;
+    border-top: 0; border-right: 1px solid var(--stroke); box-shadow: 6px 0 24px rgba(0, 0, 0, .05);
+  }
+  .nav { flex: none; border-radius: 14px; padding: 10px 0 8px; font-size: 22px; }
+  .nav span { font-size: 12px; margin-top: 2px; }
+  .nav:hover { background: var(--glass-soft); }
+  .nav.active { background: var(--user-bubble); color: var(--accent); }
+  .msg { max-width: 80%; }
+  #view-settings.active { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; align-content: start; align-items: start; }
+  #view-settings .card { margin-bottom: 16px; }
+}
+@media (min-width: 1400px) {
+  main { max-width: 1040px; }
 }
 /* =====================================================================
    Анимации переходов

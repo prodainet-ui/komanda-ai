@@ -55,7 +55,12 @@
 
     <!-- ============ Результат ============ -->
     <section id="view-result" class="view">
-      <div id="result-empty" class="empty">Здесь появится результат работы команды.</div>
+      <div id="result-empty" class="empty">
+        <div class="empty-icon">📦</div>
+        <h3>Здесь появится результат работы команды</h3>
+        <p class="hint" id="empty-hint">Опишите задачу Капитану, дождитесь техзадания и нажмите «▶ Запустить команду». Код, тесты и ревью появятся здесь.</p>
+        <button id="empty-go" class="btn primary">💬 Перейти к Капитану</button>
+      </div>
       <div id="result" class="hidden">
         <div class="metrics">
           <div class="metric"><span>Вердикт</span><b id="m-verdict">—</b></div>

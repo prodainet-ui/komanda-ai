@@ -283,8 +283,12 @@
   });
 
   // ---------------------------------------------------------------- результат
+  $("#empty-go").addEventListener("click", () => show("chat"));
   function renderResult() {
     const r = state.result;
+    $("#empty-hint").textContent = state.spec
+      ? `Техзадание готово (${state.spec.module}.py) — нажмите «▶ Запустить команду» в чате Капитана. Если запуск прервался, просто запустите ещё раз.`
+      : "Опишите задачу Капитану, дождитесь техзадания и нажмите «▶ Запустить команду». Код, тесты и ревью появятся здесь.";
     $("#result-empty").classList.toggle("hidden", !!r);
     $("#result").classList.toggle("hidden", !r);
     if (!r) return;
