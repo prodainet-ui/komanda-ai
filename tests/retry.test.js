@@ -36,6 +36,10 @@ const modelOf = (url) => decodeURIComponent(url.split("/models/")[1].split(":")[
   // 6) обрыв сети тоже повторяется
   n = 0; global.fetch = async () => { if (++n === 1) throw new TypeError("Failed to fetch"); return ok("сеть вернулась"); };
   assert.strictEqual(await C.ask(S, "captain", "s", [{ role: "user", content: "x" }]), "сеть вернулась");
+  // 6b) обрыв связи на всех моделях — понятное сообщение и совет про второй ключ
+  seen = []; global.fetch = async (url) => { seen.push(modelOf(url)); throw new TypeError("Failed to fetch"); };
+  await assert.rejects(C.ask(S, "captain", "s", [{ role: "user", content: "x" }]), /нет ответа от сервера.*все попытки исчерпаны.*второго провайдера/s);
+  assert.deepStrictEqual([...new Set(seen)], ["main", "gemini-flash-latest", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]);
   // 7) 404 (модель не найдена) → сразу следующая модель
   seen = []; global.fetch = async (url) => { seen.push(modelOf(url)); return modelOf(url) === "main" ? fail(404, "not found") : ok("ok"); };
   assert.strictEqual(await C.ask(S, "captain", "s", [{ role: "user", content: "x" }]), "ok");

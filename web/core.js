@@ -93,10 +93,20 @@ SPEC>>>
     return e;
   }
 
+  async function netFetch(name, url, opts) {
+    try { return await fetch(url, opts); }
+    catch (err) {
+      const e = new Error(`${name}: нет ответа от сервера (сервер перегружен или пропал интернет)`);
+      e.network = true;
+      throw e;
+    }
+  }
+
   // Временные сбои: перегрузка (503/529), лимит запросов (429), ошибки сервера (5xx), обрыв сети.
   function isRetryable(err) {
     if (!err) return false;
     if (err.status) return err.status === 429 || err.status >= 500;
+    if (err.network) return true;
     return /failed to fetch|network|load failed|timeout|overloaded|high demand/i.test(err.message || "");
   }
 
@@ -107,7 +117,7 @@ SPEC>>>
       contents: messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
       generationConfig: { temperature },
     };
-    const res = await fetch(url, {
+    const res = await netFetch("Gemini", url, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": settings.geminiKey },
       body: JSON.stringify(body),
@@ -121,7 +131,7 @@ SPEC>>>
   }
 
   async function callClaude(settings, system, messages, temperature, model) {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
+    const res = await netFetch("Claude", "https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -199,7 +209,7 @@ SPEC>>>
   }
 
   // Запасные модели на случай перегрузки основной (повторы не дублируются).
-  const GEMINI_FALLBACKS = ["gemini-flash-latest", "gemini-3.5-flash"];
+  const GEMINI_FALLBACKS = ["gemini-flash-latest", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"];
   const CLAUDE_FALLBACKS = [];
   const OPENAI_FALLBACKS = ["gpt-5.5", "chat-latest"];
   const GROK_FALLBACKS = ["grok-latest", "grok-4"];
@@ -247,8 +257,10 @@ SPEC>>>
         }
       }
     }
+    const providers = PROVIDERS.filter((p) => hasKey(settings, p)).length;
     const e = new Error((lastErr ? lastErr.message : "модель недоступна") +
-      " — все попытки исчерпаны. Подождите пару минут и запустите снова.");
+      " — все попытки исчерпаны. Подождите несколько минут и запустите снова." +
+      (providers < 2 ? " Совет: добавьте в Настройках ключ второго провайдера (Claude, GPT или Grok) — тогда при перегрузке Gemini работу подхватит другая модель." : ""));
     e.status = lastErr && lastErr.status;
     throw e;
   }
@@ -381,7 +393,7 @@ SPEC>>>
     return lines.length ? lines[lines.length - 1].replace(/=+/g, "").trim() : "(нет вывода)";
   }
 
-  var api = { RETRY_DELAYS: [2000, 5000, 10000], onNotice: null, isRetryable, DEFAULTS, CAPTAIN_SYSTEM, parseSpec, stripSpec, extractCode, verdictOf, providerFor,
+  var api = { RETRY_DELAYS: [3000, 8000, 20000], onNotice: null, isRetryable, DEFAULTS, CAPTAIN_SYSTEM, parseSpec, stripSpec, extractCode, verdictOf, providerFor,
     captainReply, captainExplain, runTeam, checkKey, ask, lastLine };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Core = api;
