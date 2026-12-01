@@ -263,7 +263,7 @@ code { font-family: ui-monospace, Consolas, monospace; }
     grid-template-areas: "top top" "nav main";
   }
   .top { grid-area: top; padding-left: 22px; }
-  main { grid-area: main; width: 100%; max-width: 940px; margin: 0 auto; }
+  main { grid-area: main; width: 100%; max-width: none; margin: 0; }
   .view { padding: 20px 24px; }
   .bottom {
     grid-area: nav; flex-direction: column; justify-content: flex-start; gap: 6px; padding: 16px 10px;
@@ -273,12 +273,12 @@ code { font-family: ui-monospace, Consolas, monospace; }
   .nav span { font-size: 12px; margin-top: 2px; }
   .nav:hover { background: var(--glass-soft); }
   .nav.active { background: var(--user-bubble); color: var(--accent); }
-  .msg { max-width: 80%; }
+  .msg { max-width: 85%; }
   #view-settings.active { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; align-content: start; align-items: start; }
   #view-settings .card { margin-bottom: 16px; }
 }
 @media (min-width: 1400px) {
-  main { max-width: 1040px; }
+  #view-settings.active { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 /* =====================================================================
    Анимации переходов
