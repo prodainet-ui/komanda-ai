@@ -22,6 +22,11 @@ const modelOf = (url) => decodeURIComponent(url.split("/models/")[1].split(":")[
   global.fetch = async (url) => { seen.push(modelOf(url)); return modelOf(url) === "main" ? fail(429, "quota") : ok("после 429"); };
   assert.strictEqual(await C.ask(S, "captain", "sys", [{ role: "user", content: "hi" }]), "после 429");
   assert.deepStrictEqual(seen, ["main", "gemini-flash-latest"]);
+  // 2в) пустой ответ — сразу следующая модель, команда не останавливается
+  seen = [];
+  global.fetch = async (url) => { seen.push(modelOf(url)); return modelOf(url) === "main" ? ok("") : ok("после пустого"); };
+  assert.strictEqual(await C.ask(S, "captain", "sys", [{ role: "user", content: "hi" }]), "после пустого");
+  assert.deepStrictEqual(seen, ["main", "gemini-flash-latest"]);
   // 3) неверный ключ (400) — без повторов
   seen = [];
   global.fetch = async (url) => { seen.push(modelOf(url)); return fail(400, "API key not valid"); };

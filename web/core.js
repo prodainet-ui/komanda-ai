@@ -97,6 +97,12 @@ SPEC>>>
     return e;
   }
 
+  // Пустой ответ (модель «задумалась» до лимита, фильтр, сбой) — не ошибка ключа: берём следующую модель
+  function emptyErr(name, reason) {
+    const e = new Error(`${name} вернул пустой ответ${reason ? ` (${reason})` : ""}`);
+    e.empty = true;
+    return e;
+  }
   function abortErr() { const e = new Error("Остановлено"); e.name = "AbortError"; return e; }
   function checkAbort(settings) { if (settings && settings.signal && settings.signal.aborted) throw abortErr(); }
 
@@ -134,7 +140,7 @@ SPEC>>>
     if (!res.ok) throw httpError("Gemini", res.status, (data.error && data.error.message) || "ошибка запроса");
     const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
     const text = parts.map((p) => p.text || "").join("").trim();
-    if (!text) throw new Error("Gemini вернул пустой ответ");
+    if (!text) throw emptyErr("Gemini");
     return text;
   }
 
@@ -158,7 +164,7 @@ SPEC>>>
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw httpError("Claude", res.status, (data.error && data.error.message) || "ошибка запроса");
     const text = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("").trim();
-    if (!text) throw new Error("Claude вернул пустой ответ");
+    if (!text) throw emptyErr("Claude");
     return text;
   }
 
@@ -196,8 +202,11 @@ SPEC>>>
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw httpError(cfg.name, res.status, (data.error && (data.error.message || data.error)) || data.message || "ошибка запроса");
-    const text = String((((data.choices || [])[0] || {}).message || {}).content || "").trim();
-    if (!text) throw new Error(`${cfg.name} вернул пустой ответ`);
+    // OpenRouter иногда отвечает 200, но с ошибкой внутри (сбой у конкретного поставщика модели)
+    if (data.error) throw httpError(cfg.name, Number(data.error.code) || 502, data.error.message || "ошибка поставщика модели");
+    const choice = (data.choices || [])[0] || {};
+    const text = String((choice.message || {}).content || "").trim();
+    if (!text) throw emptyErr(cfg.name, choice.finish_reason);
     return text;
   }
 
@@ -339,7 +348,7 @@ SPEC>>>
           if (err && err.name === "AbortError") throw err;
           lastErr = err;
           // 429 — исчерпан лимит этой модели: повтор только тратит квоту, сразу берём следующую модель
-          if (err.status === 429) break;
+          if (err.status === 429 || err.empty) break;
           if (!isRetryable(err)) {
             // ошибка конкретной модели (нет доступа / не найдена) — пробуем следующую, иначе сразу наверх
             if (err.status === 404) break;
