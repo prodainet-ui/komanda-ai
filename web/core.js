@@ -308,9 +308,14 @@ SPEC>>>
       return list;
     }
     const fallbacks = { gemini: GEMINI_FALLBACKS, claude: CLAUDE_FALLBACKS, openai: OPENAI_FALLBACKS, grok: GROK_FALLBACKS, openrouter: OPENROUTER_FALLBACKS };
-    [first].concat(PROVIDERS.filter((p) => p !== first)).forEach((p) => {
-      if (hasKey(settings, p)) add(p, [modelOfProvider(settings, p)].concat(fallbacks[p]));
-    });
+    // Сначала по 2 модели от каждого провайдера (свой — первым), потом остальные запасные.
+    // Так при перегрузке всего Gemini работа быстро переходит к OpenRouter и др., а не перебирает 6 моделей подряд.
+    const order = [first].concat(PROVIDERS.filter((p) => p !== first)).filter((p) => hasKey(settings, p));
+    const chain = {};
+    order.forEach((p) => { chain[p] = Array.from(new Set([modelOfProvider(settings, p)].concat(fallbacks[p]).filter(Boolean))); });
+    order.forEach((p) => add(p, chain[p].slice(0, 2)));
+    order.forEach((p) => add(p, chain[p].slice(2)));
+    if (!list.length) add(first, [modelOfProvider(settings, first)]);
     return list;
   }
 
