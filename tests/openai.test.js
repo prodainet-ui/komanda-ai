@@ -28,5 +28,21 @@ const fail = (status, msg) => ({ ok: false, status, json: async () => ({ error: 
   // 5) неверный ключ GPT — без повторов, понятная ошибка
   global.fetch = async () => fail(401, "Incorrect API key provided");
   await assert.rejects(C.checkKey(S, "openai"), /GPT 401: Incorrect API key/);
-  console.log("ALL OPENAI TESTS PASSED");
+  // 6) Grok: адрес xAI, модель по умолчанию, ключ
+  let greq = null;
+  global.fetch = async (url, opt) => { greq = { url, opt, body: JSON.parse(opt.body) }; return okGPT("ответ Grok"); };
+  const G = { grokKey: "xai-1", roles: { tester: "grok" } };
+  assert.strictEqual(await C.ask(G, "tester", "s", [{ role: "user", content: "x" }]), "ответ Grok");
+  assert.strictEqual(greq.url, "https://api.x.ai/v1/chat/completions");
+  assert.strictEqual(greq.opt.headers.Authorization, "Bearer xai-1");
+  assert.strictEqual(greq.body.model, "grok-4.6");
+  // 7) xAI недоступен из браузера (сеть/CORS) → понятная ошибка при проверке ключа
+  global.fetch = async () => { throw new TypeError("Failed to fetch"); };
+  await assert.rejects(C.checkKey(G, "grok"), /Grok: нет связи с сервером/);
+  // 8) Grok недоступен → работу подхватывает Gemini
+  const GG = { grokKey: "x", geminiKey: "g", geminiModel: "gm", roles: { captain: "grok" } };
+  global.fetch = async (url) => url.includes("x.ai") ? (() => { throw new TypeError("Failed to fetch"); })()
+    : { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: "Gemini выручил" }] } }] }) };
+  assert.strictEqual(await C.ask(GG, "captain", "s", [{ role: "user", content: "x" }]), "Gemini выручил");
+  console.log("ALL OPENAI/GROK TESTS PASSED");
 })();

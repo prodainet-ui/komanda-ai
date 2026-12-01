@@ -9,6 +9,7 @@
     geminiModel: "gemini-3.6-flash",
     claudeModel: "claude-sonnet-5-5",
     openaiModel: "gpt-6.2-sol",
+    grokModel: "grok-4.6",
     roles: { captain: "gemini", developer: "gemini", reviewer: "gemini", tester: "gemini" },
     maxFixRounds: 2,
   };
@@ -143,26 +144,41 @@ SPEC>>>
     return text;
   }
 
-  async function callOpenAI(settings, system, messages, temperature, model) {
-    // temperature не передаём: часть новых моделей GPT её не принимает
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${settings.openaiKey}` },
-      body: JSON.stringify({
-        model: model || settings.openaiModel || DEFAULTS.openaiModel,
-        messages: [{ role: "system", content: system }].concat(
-          messages.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }))),
-      }),
-    });
+  // OpenAI и xAI (Grok) используют одинаковый формат Chat Completions
+  const COMPAT = {
+    openai: { name: "GPT", url: "https://api.openai.com/v1/chat/completions", key: "openaiKey", model: "openaiModel" },
+    grok: { name: "Grok", url: "https://api.x.ai/v1/chat/completions", key: "grokKey", model: "grokModel" },
+  };
+
+  async function callCompat(provider, settings, system, messages, model) {
+    const cfg = COMPAT[provider];
+    let res;
+    try {
+      res = await fetch(cfg.url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${settings[cfg.key]}` },
+        // temperature не передаём: часть новых моделей её не принимает
+        body: JSON.stringify({
+          model: model || settings[cfg.model] || DEFAULTS[cfg.model],
+          messages: [{ role: "system", content: system }].concat(
+            messages.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }))),
+        }),
+      });
+    } catch (err) {
+      const e = new Error(`${cfg.name}: нет связи с сервером (${err.message}). ` +
+        "Проверьте интернет; если интернет есть — сервис может не принимать запросы прямо из браузера.");
+      e.network = true;
+      throw e;
+    }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw httpError("GPT", res.status, (data.error && data.error.message) || "ошибка запроса");
+    if (!res.ok) throw httpError(cfg.name, res.status, (data.error && (data.error.message || data.error)) || data.message || "ошибка запроса");
     const text = String((((data.choices || [])[0] || {}).message || {}).content || "").trim();
-    if (!text) throw new Error("GPT вернул пустой ответ");
+    if (!text) throw new Error(`${cfg.name} вернул пустой ответ`);
     return text;
   }
 
-  const PROVIDERS = ["gemini", "claude", "openai"];
-  const KEY_OF = { gemini: "geminiKey", claude: "claudeKey", openai: "openaiKey" };
+  const PROVIDERS = ["gemini", "claude", "openai", "grok"];
+  const KEY_OF = { gemini: "geminiKey", claude: "claudeKey", openai: "openaiKey", grok: "grokKey" };
   const hasKey = (settings, p) => !!settings[KEY_OF[p]];
 
   function providerFor(settings, role) {
@@ -174,7 +190,8 @@ SPEC>>>
   }
 
   function modelOfProvider(settings, p) {
-    return p === "claude" ? settings.claudeModel : p === "openai" ? (settings.openaiModel || DEFAULTS.openaiModel) : settings.geminiModel;
+    if (COMPAT[p]) return settings[COMPAT[p].model] || DEFAULTS[COMPAT[p].model];
+    return p === "claude" ? settings.claudeModel : settings.geminiModel;
   }
 
   function modelLabel(settings, role) {
@@ -185,6 +202,7 @@ SPEC>>>
   const GEMINI_FALLBACKS = ["gemini-flash-latest", "gemini-3.5-flash"];
   const CLAUDE_FALLBACKS = [];
   const OPENAI_FALLBACKS = ["gpt-5.5", "chat-latest"];
+  const GROK_FALLBACKS = ["grok-latest", "grok-4"];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   function candidates(settings, role) {
@@ -193,7 +211,7 @@ SPEC>>>
     const add = (provider, models) => models.forEach((m) => {
       if (m && !list.some((c) => c.provider === provider && c.model === m)) list.push({ provider, model: m });
     });
-    const fallbacks = { gemini: GEMINI_FALLBACKS, claude: CLAUDE_FALLBACKS, openai: OPENAI_FALLBACKS };
+    const fallbacks = { gemini: GEMINI_FALLBACKS, claude: CLAUDE_FALLBACKS, openai: OPENAI_FALLBACKS, grok: GROK_FALLBACKS };
     [first].concat(PROVIDERS.filter((p) => p !== first)).forEach((p) => {
       if (hasKey(settings, p)) add(p, [modelOfProvider(settings, p)].concat(fallbacks[p]));
     });
@@ -213,7 +231,7 @@ SPEC>>>
       for (let attempt = 0; attempt <= delays.length; attempt++) {
         try {
           if (c.provider === "claude") return await callClaude(settings, system, messages, temperature, c.model);
-          if (c.provider === "openai") return await callOpenAI(settings, system, messages, temperature, c.model);
+          if (COMPAT[c.provider]) return await callCompat(c.provider, settings, system, messages, c.model);
           return await callGemini(settings, system, messages, temperature, c.model);
         } catch (err) {
           lastErr = err;
@@ -240,9 +258,10 @@ SPEC>>>
     const msg = [{ role: "user", content: "Ответь: OK" }];
     try {
       if (provider === "claude") return await callClaude(settings, "Отвечай одним словом.", msg, 0);
-      if (provider === "openai") return await callOpenAI(settings, "Отвечай одним словом.", msg, 0);
+      if (COMPAT[provider]) return await callCompat(provider, settings, "Отвечай одним словом.", msg);
       return await callGemini(settings, "Отвечай одним словом.", msg, 0);
     } catch (err) {
+      if (err.network) throw err;
       if (err.status === 429) throw new Error("ключ в порядке, но исчерпан лимит запросов — подождите или проверьте квоту");
       if (isRetryable(err)) throw new Error("ключ в порядке, но модель сейчас перегружена — попробуйте позже");
       throw err;
