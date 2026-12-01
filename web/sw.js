@@ -1,5 +1,5 @@
 /* sw.js — офлайн-кэш приложения. При обновлении сайта поменяйте VERSION. */
-const VERSION = "komanda-ai-v1.21.4";
+const VERSION = "komanda-ai-v1.21.5";
 const SHELL = ["./", "index.html", "style.css", "core.js", "files.js", "pyrunner.js", "pyworker.js", "app.js",
   "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png"];
 const PY_CACHE = "pyodide-v314.0.8";
@@ -29,8 +29,9 @@ self.addEventListener("fetch", (e) => {
     return;
   }
   if (url.origin === self.location.origin) {
-    // Приложение: сеть, при отсутствии сети — кэш (так обновления приходят сразу)
-    e.respondWith(fetch(e.request).then((res) => {
+    // Приложение: сеть, при отсутствии сети — кэш (так обновления приходят сразу).
+    // cache: "no-cache" — сверяемся с сервером, а не берём файл из кэша браузера (GitHub Pages держит его 10 мин).
+    e.respondWith(fetch(e.request.url, { cache: "no-cache", credentials: "same-origin" }).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
       return res;
     }).catch(() => caches.match(e.request).then((r) => r || caches.match("index.html"))));
