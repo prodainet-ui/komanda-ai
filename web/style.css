@@ -272,6 +272,7 @@ code { font-family: ui-monospace, Consolas, monospace; }
   .top { grid-area: top; padding-left: 22px; }
   main { grid-area: main; width: 100%; max-width: none; margin: 0; }
   .view { padding: 20px 24px; }
+  :root { --pad: 24px; }
   .bottom {
     grid-area: nav; flex-direction: column; justify-content: flex-start; gap: 6px; padding: 16px 10px;
     border-top: 0; border-right: 1px solid var(--stroke); box-shadow: 6px 0 24px rgba(0, 0, 0, .05);
@@ -340,8 +341,14 @@ code { font-family: ui-monospace, Consolas, monospace; }
 ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 
 /* ---------- мягкие края у прокручиваемых областей (вместо резкого обреза) ---------- */
+/* чат во всю ширину экрана: край области прокрутки совпадает с краем окна, тени не обрезаются полосой */
+:root { --pad: 12px; }
+#view-chat.active { padding-left: 0; padding-right: 0; }
+#view-chat .chat-top, #view-chat .spec-bar, #view-chat .progress, #view-chat .composer, #view-chat .attach-bar {
+  margin-left: var(--pad); margin-right: var(--pad);
+}
 .chat {
-  padding-top: 14px; padding-bottom: 18px; margin-left: -6px; margin-right: -6px; padding-left: 6px; padding-right: 6px;
+  padding: 14px var(--pad) 18px; margin: 0;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 22px), transparent 100%);
           mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 22px), transparent 100%);
 }
@@ -349,3 +356,4 @@ code { font-family: ui-monospace, Consolas, monospace; }
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 8px, #000 calc(100% - 8px), transparent 100%);
           mask-image: linear-gradient(to bottom, transparent 0, #000 8px, #000 calc(100% - 8px), transparent 100%);
 }
+@media (min-width: 900px) { :root { --pad: 24px; } }
