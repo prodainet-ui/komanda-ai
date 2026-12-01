@@ -150,6 +150,24 @@
     bubble("assistant", md(WELCOME), "", false);
     state.chat.forEach((m, i) => {
       const fresh = i >= firstNew;
+      // ошибки подряд показываем одной карточкой: последняя + счётчик
+      if (m.error) {
+        const next = state.chat[i + 1];
+        if (next && next.error) return;
+        let n = 1;
+        while (i - n >= 0 && state.chat[i - n].error) n++;
+        const d = bubble("assistant", md(m.content) +
+          `<div class="err-actions">${n > 1 ? `<span class="hint">повторялось ${n} ${n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "раза" : "раз"}</span>` : ""}` +
+          `<button class="btn small" data-dismiss="${i}" data-count="${n}">✕ Убрать</button></div>`, "error", fresh);
+        d.querySelector("[data-dismiss]").addEventListener("click", (e) => {
+          if (busy) return;
+          const last = Number(e.currentTarget.dataset.dismiss), count = Number(e.currentTarget.dataset.count);
+          state.chat.splice(last - count + 1, count);
+          shown = { id: state.currentId, n: state.chat.length };   // без повторной анимации
+          save(); renderChat(); renderChatList();
+        });
+        return;
+      }
       if (m.role === "user") {
         const text = m.display != null ? m.display : m.content;
         bubble("user", (text ? md(text) : "") + chipsHtml(m.files || []), "", fresh);
