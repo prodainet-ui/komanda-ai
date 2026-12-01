@@ -1,5 +1,5 @@
 /* sw.js — офлайн-кэш приложения. При обновлении сайта поменяйте VERSION. */
-const VERSION = "komanda-ai-v1.15.0";
+const VERSION = "komanda-ai-v1.16.0";
 const SHELL = ["./", "index.html", "style.css", "core.js", "files.js", "pyrunner.js", "pyworker.js", "app.js",
   "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png"];
 const PY_CACHE = "pyodide-v314.0.8";
