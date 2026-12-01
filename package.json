@@ -4,6 +4,6 @@
   "private": true,
   "description": "Команда ИИ-агентов: Капитан, Разработчик, Ревьюер, Тестировщик — устанавливаемое веб-приложение (PWA)",
   "scripts": {
-    "test": "node tests/core.test.js && node tests/retry.test.js"
+    "test": "node tests/core.test.js && node tests/retry.test.js && node tests/openai.test.js"
   }
 }

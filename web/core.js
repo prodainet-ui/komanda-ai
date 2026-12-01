@@ -8,6 +8,7 @@
   const DEFAULTS = {
     geminiModel: "gemini-3.6-flash",
     claudeModel: "claude-sonnet-5-5",
+    openaiModel: "gpt-6.2-sol",
     roles: { captain: "gemini", developer: "gemini", reviewer: "gemini", tester: "gemini" },
     maxFixRounds: 2,
   };
@@ -142,22 +143,48 @@ SPEC>>>
     return text;
   }
 
+  async function callOpenAI(settings, system, messages, temperature, model) {
+    // temperature не передаём: часть новых моделей GPT её не принимает
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${settings.openaiKey}` },
+      body: JSON.stringify({
+        model: model || settings.openaiModel || DEFAULTS.openaiModel,
+        messages: [{ role: "system", content: system }].concat(
+          messages.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }))),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw httpError("GPT", res.status, (data.error && data.error.message) || "ошибка запроса");
+    const text = String((((data.choices || [])[0] || {}).message || {}).content || "").trim();
+    if (!text) throw new Error("GPT вернул пустой ответ");
+    return text;
+  }
+
+  const PROVIDERS = ["gemini", "claude", "openai"];
+  const KEY_OF = { gemini: "geminiKey", claude: "claudeKey", openai: "openaiKey" };
+  const hasKey = (settings, p) => !!settings[KEY_OF[p]];
+
   function providerFor(settings, role) {
     const p = (settings.roles && settings.roles[role]) || "gemini";
-    if (p === "claude" && settings.claudeKey) return "claude";
-    if (settings.geminiKey) return "gemini";
-    if (settings.claudeKey) return "claude";
+    if (KEY_OF[p] && hasKey(settings, p)) return p;
+    const any = PROVIDERS.find((x) => hasKey(settings, x));
+    if (any) return any;
     throw new Error("Нет ни одного API-ключа. Добавьте ключ в Настройках.");
   }
 
+  function modelOfProvider(settings, p) {
+    return p === "claude" ? settings.claudeModel : p === "openai" ? (settings.openaiModel || DEFAULTS.openaiModel) : settings.geminiModel;
+  }
+
   function modelLabel(settings, role) {
-    const p = providerFor(settings, role);
-    return p === "claude" ? settings.claudeModel : settings.geminiModel;
+    return modelOfProvider(settings, providerFor(settings, role));
   }
 
   // Запасные модели на случай перегрузки основной (повторы не дублируются).
   const GEMINI_FALLBACKS = ["gemini-flash-latest", "gemini-3.5-flash"];
   const CLAUDE_FALLBACKS = [];
+  const OPENAI_FALLBACKS = ["gpt-5.5", "chat-latest"];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   function candidates(settings, role) {
@@ -166,9 +193,10 @@ SPEC>>>
     const add = (provider, models) => models.forEach((m) => {
       if (m && !list.some((c) => c.provider === provider && c.model === m)) list.push({ provider, model: m });
     });
-    const gem = () => settings.geminiKey && add("gemini", [settings.geminiModel].concat(GEMINI_FALLBACKS));
-    const cla = () => settings.claudeKey && add("claude", [settings.claudeModel].concat(CLAUDE_FALLBACKS));
-    if (first === "claude") { cla(); gem(); } else { gem(); cla(); }
+    const fallbacks = { gemini: GEMINI_FALLBACKS, claude: CLAUDE_FALLBACKS, openai: OPENAI_FALLBACKS };
+    [first].concat(PROVIDERS.filter((p) => p !== first)).forEach((p) => {
+      if (hasKey(settings, p)) add(p, [modelOfProvider(settings, p)].concat(fallbacks[p]));
+    });
     return list;
   }
 
@@ -184,9 +212,9 @@ SPEC>>>
       if (lastErr) notify(`${lastErr.message.split(":")[0]} недоступен — пробую ${c.model}`);
       for (let attempt = 0; attempt <= delays.length; attempt++) {
         try {
-          return c.provider === "claude"
-            ? await callClaude(settings, system, messages, temperature, c.model)
-            : await callGemini(settings, system, messages, temperature, c.model);
+          if (c.provider === "claude") return await callClaude(settings, system, messages, temperature, c.model);
+          if (c.provider === "openai") return await callOpenAI(settings, system, messages, temperature, c.model);
+          return await callGemini(settings, system, messages, temperature, c.model);
         } catch (err) {
           lastErr = err;
           if (!isRetryable(err)) {
@@ -208,13 +236,12 @@ SPEC>>>
   }
 
   async function checkKey(settings, provider) {
-    if (provider === "claude" && !settings.claudeKey) throw new Error("Ключ Claude не введён");
-    if (provider === "gemini" && !settings.geminiKey) throw new Error("Ключ Gemini не введён");
+    if (!hasKey(settings, provider)) throw new Error("ключ не введён");
     const msg = [{ role: "user", content: "Ответь: OK" }];
     try {
-      return provider === "claude"
-        ? await callClaude(settings, "Отвечай одним словом.", msg, 0)
-        : await callGemini(settings, "Отвечай одним словом.", msg, 0);
+      if (provider === "claude") return await callClaude(settings, "Отвечай одним словом.", msg, 0);
+      if (provider === "openai") return await callOpenAI(settings, "Отвечай одним словом.", msg, 0);
+      return await callGemini(settings, "Отвечай одним словом.", msg, 0);
     } catch (err) {
       if (err.status === 429) throw new Error("ключ в порядке, но исчерпан лимит запросов — подождите или проверьте квоту");
       if (isRetryable(err)) throw new Error("ключ в порядке, но модель сейчас перегружена — попробуйте позже");
