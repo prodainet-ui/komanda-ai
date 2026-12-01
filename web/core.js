@@ -339,8 +339,10 @@ SPEC>>>
             throw err;
           }
           if (attempt < delays.length) {
-            notify(`${c.model} перегружен или не отвечает — повтор через ${Math.round(delays[attempt] / 1000)} с`);
-            await sleep(delays[attempt], settings.signal);
+            // небольшой разброс (±20 %), чтобы повторы разных агентов не били в сервер одновременно
+            const wait = delays[attempt] > 0 ? Math.round(delays[attempt] * (0.8 + Math.random() * 0.4)) : 0;
+            notify(`${c.model} перегружен или не отвечает — повтор через ${(wait / 1000).toFixed(1).replace(".0", "")} с`);
+            await sleep(wait, settings.signal);
           }
         }
       }
@@ -482,7 +484,7 @@ SPEC>>>
     return lines.length ? lines[lines.length - 1].replace(/=+/g, "").trim() : "(нет вывода)";
   }
 
-  var api = { RETRY_DELAYS: [3000, 8000, 20000], onNotice: null, isRetryable, DEFAULTS, CAPTAIN_SYSTEM, parseSpec, stripSpec, extractCode, verdictOf, providerFor,
+  var api = { RETRY_DELAYS: [1500, 3000], onNotice: null, isRetryable, DEFAULTS, CAPTAIN_SYSTEM, parseSpec, stripSpec, extractCode, verdictOf, providerFor,
     captainReply, captainExplain, runTeam, checkKey, ask, lastLine, listModels, KNOWN_MODELS, parseManual, abortErr, candidates, PROVIDERS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Core = api;
