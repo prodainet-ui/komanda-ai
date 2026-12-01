@@ -37,7 +37,18 @@
     const u = (chat || []).find((m) => m.role === "user");
     if (!u) return "";
     const t = u.display || (u.files && u.files[0] && "📎 " + u.files[0].name) || u.content;
-    return String(t).replace(/\s+/g, " ").trim().slice(0, 48);
+    return shorten(String(t).replace(/\s+/g, " ").trim(), 60);
+  }
+  // обрезка по целому слову с многоточием
+  function shorten(text, max) {
+    if (text.length <= max) return text;
+    const cut = text.slice(0, max);
+    const sp = cut.lastIndexOf(" ");
+    return (sp > max * 0.5 ? cut.slice(0, sp) : cut).replace(/[\s,.;:—-]+$/, "") + "…";
+  }
+  function fullTitleOf(chat) {
+    const u = (chat || []).find((m) => m.role === "user");
+    return u ? String(u.display || u.content).replace(/\s+/g, " ").trim() : "";
   }
   function current() { return state.chats.find((c) => c.id === state.currentId); }
   function syncActive() {
@@ -45,7 +56,7 @@
     if (!c) return;
     if ((c.chat || []).length !== state.chat.length || c.result !== state.result) c.updated = Date.now();
     Object.keys(CHAT_FIELDS).forEach((k) => { c[k] = state[k]; });
-    if (!c.title) c.title = titleOf(state.chat);
+    if (!c.customTitle) c.title = titleOf(state.chat);
   }
   function openChat(id) {
     state.currentId = id;
@@ -61,6 +72,7 @@
       state.currentId = c.id;
     }
     if (!current()) state.currentId = state.chats[0].id;
+    state.chats.forEach((c) => { if (!c.customTitle && c.chat && c.chat.length) c.title = titleOf(c.chat); });
     openChat(state.currentId);
   })();
 
@@ -527,14 +539,19 @@
   }
   function renderChatList() {
     syncActive();
-    $("#chat-title").textContent = (current() && current().title) || "Новый чат";
+    const cur = current();
+    const t = $("#chat-title");
+    if (!t.classList.contains("editing")) t.textContent = (cur && cur.title) || "Новый чат";
+    t.title = cur && cur.chat.length
+      ? (cur.customTitle ? cur.title : fullTitleOf(cur.chat)) + "\n\nНажмите, чтобы переименовать"
+      : "Нажмите, чтобы переименовать";
     const fmt = (t) => new Date(t).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
     const list = state.chats.slice().sort((a, b) => b.updated - a.updated);
     $("#chat-list").innerHTML = list.map((c) => {
       const n = c.chat.filter((m) => m.role === "user").length;
       const res = c.result ? (c.result.testsRan ? (c.result.ok ? " · ✅ тесты" : " · ❌ тесты") : " · 📦 есть код") : "";
       return `<div class="chat-item ${c.id === state.currentId ? "active" : ""}" data-id="${c.id}">
-        <div class="ci-main"><div class="ci-title">${esc(c.title || "Новый чат")}</div>
+        <div class="ci-main"><div class="ci-title" title="${esc(c.customTitle ? c.title : fullTitleOf(c.chat) || c.title || "")}">${esc(c.title || "Новый чат")}</div>
         <div class="ci-meta">${fmt(c.updated)} · ${n} сообщ.${res}</div></div>
         <button class="x" data-del="${c.id}" aria-label="Удалить чат">🗑</button></div>`;
     }).join("");
@@ -544,6 +561,37 @@
     }));
   }
   let drawerTimer = null;
+  // ---------------------------------------------------------------- переименование чата
+  $("#chat-title").addEventListener("click", () => {
+    const t = $("#chat-title");
+    if (t.classList.contains("editing")) return;
+    const cur = current();
+    const input = document.createElement("input");
+    input.className = "title-input";
+    input.value = (cur && cur.title) || "";
+    input.placeholder = "Название чата";
+    input.maxLength = 80;
+    t.classList.add("editing"); t.textContent = ""; t.appendChild(input);
+    input.focus(); input.select();
+    let done = false;
+    const finish = (saveIt) => {
+      if (done) return; done = true;
+      t.classList.remove("editing");
+      const v = input.value.replace(/\s+/g, " ").trim();
+      if (saveIt && cur) {
+        if (v) { cur.title = v; cur.customTitle = true; }
+        else { cur.customTitle = false; cur.title = titleOf(cur.chat); }   // пусто — вернуть автоназвание
+        save();
+      }
+      renderChatList();
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      if (e.key === "Escape") { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener("blur", () => finish(true));
+  });
+
   function openDrawer() {
     renderChatList();
     clearTimeout(drawerTimer);
@@ -605,7 +653,7 @@
     let added = 0, updated = 0, skipped = 0;
     data.chats.forEach((c) => {
       if (!c || !c.id || !Array.isArray(c.chat)) { skipped++; return; }
-      const chat = { id: String(c.id), title: String(c.title || ""), updated: Number(c.updated) || Date.now(),
+      const chat = { id: String(c.id), title: String(c.title || ""), customTitle: !!c.customTitle, updated: Number(c.updated) || Date.now(),
         chat: c.chat, spec: c.spec || null, result: c.result || null, files: Array.isArray(c.files) ? c.files : [] };
       const i = state.chats.findIndex((x) => x.id === chat.id);
       if (i < 0) { state.chats.push(chat); added++; }

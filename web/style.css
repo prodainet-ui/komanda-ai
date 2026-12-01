@@ -108,7 +108,12 @@ main { flex: 1; overflow: hidden; position: relative; }
 
 /* ---------- чат ---------- */
 .chat-top { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; }
-.chat-title { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  cursor: text; padding: 4px 8px; border-radius: 10px; transition: background .2s; }
+.chat-title:hover { background: var(--glass-soft); }
+.chat-title:not(.editing):hover::after { content: " ✏️"; font-size: 13px; opacity: .7; }
+.chat-title.editing { padding: 0; overflow: visible; }
+.title-input { margin: 0; padding: 6px 10px; font-weight: 600; }
 .chat { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-bottom: 10px; }
 .msg {
   max-width: 92%; padding: 10px 13px; border-radius: var(--radius); word-wrap: break-word;
