@@ -54,6 +54,9 @@ SPEC>>>
   и опиши его в требованиях. Программа может ЧИТАТЬ эти файлы: при запуске тестов они лежат
   в текущей папке под служебными именами, указанными в сообщении. Другие файлы недоступны.
 - Задача решается одним модулем Python.
+- Если программа работает с клавиатурой и экраном (input/print) — в требованиях раздели: функция, которая
+  ВОЗВРАЩАЕТ результат (например, triangle(n) -> str), и отдельная main() для input()/print().
+  Тесты проверяют функцию; main() не должна падать при пустом или неверном вводе.
 Для type: site правила другие:
 - Один файл HTML: разметка, CSS и JavaScript внутри, без сервера, без внешних библиотек, шрифтов и картинок
   из интернета; данные пользователя сохраняются в localStorage; интерфейс на русском, удобный на телефоне.
@@ -440,8 +443,22 @@ test("Расчёт: 1000 и 10% дают 1100", async () => {
   }
 
   // ---------------------------------------------------------------- Капитан
+  // Слабые бесплатные модели иногда отвечают по-английски — просим повторить на русском (один раз)
+  function mostlyRussian(text) {
+    const plain = String(text || "").replace(/```[\s\S]*?```/g, "").replace(/<<<SPEC[\s\S]*?SPEC>>>/g, "").replace(/`[^`]*`/g, "");
+    const cyr = (plain.match(/[а-яё]/gi) || []).length, lat = (plain.match(/[a-z]/gi) || []).length;
+    return cyr + lat < 20 || cyr >= lat * 0.5;
+  }
+  async function askCaptain(settings, history) {
+    const answer = await ask(settings, "captain", CAPTAIN_SYSTEM, history, 0.3);
+    if (mostlyRussian(answer)) return answer;
+    const again = await ask(settings, "captain", CAPTAIN_SYSTEM, history.concat([
+      { role: "assistant", content: answer },
+      { role: "user", content: "[служебное] Ты ответил не на русском. Повтори тот же ответ полностью на русском языке (код и блок SPEC оставь как есть)." }]), 0.3);
+    return mostlyRussian(again) ? again : answer;
+  }
   function captainReply(settings, history) {
-    return ask(settings, "captain", CAPTAIN_SYSTEM, history, 0.3);
+    return askCaptain(settings, history);
   }
 
   function captainExplain(settings, history, result) {
@@ -460,8 +477,8 @@ test("Расчёт: 1000 и 10% дают 1100", async () => {
           "что сайт можно посмотреть во вкладке «📦 Результат → 🌐 Просмотр» и скачать кнопкой «⬇ Скачать». "
         : "Объясни пользователю простыми словами, до 12 строк: получилось ли; что умеет код; как им пользоваться " +
           "(короткий пример вызова); на что обратить внимание. ") +
-      "Если тесты не прошли — что, по-твоему, не так и что предложить. Блок SPEC не выдавай.";
-    return ask(settings, "captain", CAPTAIN_SYSTEM, history.concat([{ role: "user", content: brief }]), 0.3);
+      "Если тесты не прошли — что, по-твоему, не так и что предложить. Примеры вывода — в блоке кода. Блок SPEC не выдавай. Отвечай на русском.";
+    return askCaptain(settings, history.concat([{ role: "user", content: brief }]));
   }
 
   // ---------------------------------------------------------------- команда
@@ -574,7 +591,7 @@ test("Расчёт: 1000 и 10% дают 1100", async () => {
   }
 
   var api = { RETRY_DELAYS: [1500, 3000], onNotice: null, isRetryable, DEFAULTS, CAPTAIN_SYSTEM, parseSpec, stripSpec, extractCode, extOf, verdictOf, providerFor,
-    captainReply, captainExplain, runTeam, checkKey, ask, lastLine, listModels, KNOWN_MODELS, parseManual, abortErr, candidates, PROVIDERS };
+    captainReply, captainExplain, runTeam, checkKey, ask, lastLine, listModels, KNOWN_MODELS, parseManual, abortErr, candidates, PROVIDERS, mostlyRussian };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Core = api;
 })(typeof window !== "undefined" ? window : globalThis);

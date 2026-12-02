@@ -104,7 +104,7 @@
       if (i % 2 === 1) { out.push(`<pre><code>${esc(part.replace(/\n$/, ""))}</code></pre>`); return; }
       let list = null;
       esc(part).split("\n").forEach((line) => {
-        const ul = /^\s*[-•*]\s+(.*)/.exec(line), ol = /^\s*(\d+)[.)]\s+(.*)/.exec(line);
+        const ul = /^\s*[-•*]\s+(\S.*)/.exec(line), ol = /^\s*(\d+)[.)]\s+(.*)/.exec(line);
         const h = /^#{1,4}\s+(.*)/.exec(line);
         if (ul || ol) {
           const tag = ul ? "ul" : "ol";

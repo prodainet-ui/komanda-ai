@@ -59,6 +59,12 @@ global.fetch = async (url, opt) => {
   // fallback: claude role without claude key -> gemini
   assert.strictEqual(C.providerFor({ geminiKey: "g", roles: { captain: "claude" } }, "captain"), "gemini");
   assert.throws(() => C.providerFor({ roles: {} }, "captain"));
+  // Капитан ответил по-английски — один повторный запрос на русском
+  let capN = 0;
+  global.fetch = async () => ({ ok: true, status: 200, json: async () => ({ content: [{ type: "text",
+    text: ++capN === 1 ? "The program reads an integer n and prints a right triangle of stars." : "Программа читает число n и печатает треугольник." }] }) });
+  assert.strictEqual(await C.captainReply(s, [{ role: "user", content: "hi" }]), "Программа читает число n и печатает треугольник.");
+  assert.strictEqual(capN, 2);
   // error path
   global.fetch = async () => ({ ok: false, status: 400, json: async () => ({ error: { message: "API key not valid" } }) });
   await assert.rejects(C.captainReply(s, [{ role: "user", content: "hi" }]), /Claude 400: API key not valid/);
