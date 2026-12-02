@@ -90,10 +90,12 @@
 
   // ---------------------------------------------------------------- мини-markdown
   function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+  // Звёздочки в обычном тексте (узоры «* ** ***», умножение) не должны превращаться в курсив:
+  // курсив только для *слова* — открывающая * перед буквой/цифрой, закрывающая — после неё.
   function inline(t) {
-    return t.replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
-      .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i>$2</i>");
+    return t.split(/(`[^`]+`)/).map((seg, i) => i % 2 ? `<code>${seg.slice(1, -1)}</code>` : seg
+      .replace(/\*\*([\p{L}\p{N}«(][^*]*?[\p{L}\p{N}.!?»)]|[\p{L}\p{N}])\*\*/gu, "<b>$1</b>")
+      .replace(/(^|[\s(«"—-])\*([\p{L}\p{N}«(][^*\n]*?[\p{L}\p{N}.!?»)]|[\p{L}\p{N}])\*(?=$|[\s.,;:!?)»"—-])/gu, "$1<i>$2</i>")).join("");
   }
   function md(src) {
     const out = [];
@@ -310,9 +312,19 @@
     setBusy(true, "chat");
     C.onNotice = (m) => { thinking.textContent = `Капитан думает… (${m})`; };
     try {
-      const answer = await C.captainReply(Object.assign({}, state, { signal: controller.signal }), historyForModel());
+      const settings = Object.assign({}, state, { signal: controller.signal });
+      let answer = await C.captainReply(settings, historyForModel());
+      let spec = C.parseSpec(answer);
+      // Модель сказала «нажмите ▶ Запустить команду», но забыла сам блок техзадания — просим его один раз
+      if (!spec && /запустить команду/i.test(answer)) {
+        thinking.textContent = "Капитан оформляет техзадание…";
+        const fix = await C.captainReply(settings, historyForModel().concat([
+          { role: "assistant", content: answer },
+          { role: "user", content: "[служебное] Ты не выдал блок <<<SPEC … SPEC>>>, поэтому кнопка запуска не появилась. " +
+            "Выдай техзадание полностью в требуемом формате (type, module, task, requirements). Если чего-то не хватает — реши сам по умолчанию." }]));
+        if (C.parseSpec(fix)) { answer = fix; spec = C.parseSpec(fix); }
+      }
       state.chat.push({ role: "assistant", content: answer });
-      const spec = C.parseSpec(answer);
       if (spec) state.spec = spec;
     } catch (err) {
       state.chat.push(isAbort(err)
