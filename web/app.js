@@ -152,7 +152,7 @@
     return d;
   }
   function specHtml(spec) {
-    return `<div class="spec"><b>📋 Техзадание</b> · <code>${esc(spec.module)}.py</code><br>` +
+    return `<div class="spec"><b>📋 Техзадание</b> · ${spec.kind === "site" ? "🌐 сайт" : "🐍 Python"} · <code>${esc(spec.module)}${C.extOf(spec)}</code><br>` +
       `<b>Задача:</b> ${esc(spec.task)}<pre>${esc(spec.requirements)}</pre></div>`;
   }
   // анимируем только новые сообщения, а не всю переписку при каждой перерисовке
@@ -191,7 +191,7 @@
     });
     shown = { id: state.currentId, n: state.chat.length };
     $("#spec-bar").classList.toggle("hidden", !state.spec);
-    if (state.spec) $("#run-btn").textContent = `▶ Запустить команду (${state.spec.module}.py)`;
+    if (state.spec) $("#run-btn").textContent = `▶ Запустить команду (${state.spec.module}${C.extOf(state.spec)})`;
   }
 
   let busy = false;
@@ -203,7 +203,7 @@
     run.disabled = b && kind !== "team";
     run.classList.toggle("stop", b && kind === "team");
     if (b && kind === "team") run.textContent = "⏹ Остановить команду";
-    else if (state.spec) run.textContent = `▶ Запустить команду (${state.spec.module}.py)`;
+    else if (state.spec) run.textContent = `▶ Запустить команду (${state.spec.module}${C.extOf(state.spec)})`;
     send.disabled = b && kind !== "chat";
     send.classList.toggle("stop", b && kind === "chat");
     send.textContent = b && kind === "chat" ? "⏹" : "➤";
@@ -213,6 +213,7 @@
   function stopWork() {
     if (controller) controller.abort();
     if (busyKind === "team" && window.PyRunner && window.PyRunner.cancel) window.PyRunner.cancel();
+    if (busyKind === "team" && window.SiteRunner) window.SiteRunner.cancel();
   }
   const STOP_MSG = "⏹ Остановлено вами. Техзадание сохранено — можно запустить снова.";
   const isAbort = (err) => err && err.name === "AbortError";
@@ -335,14 +336,17 @@
     setBusy(true, "team");
     const prog = $("#progress");
     prog.innerHTML = ""; prog.classList.remove("hidden");
-    const icons = { "Сеть": "⏳", "Файлы": "📎", "Разработчик": "👨‍💻", "Ревьюер": "🔍", "Тестировщик": "🧪", "pytest": "⚙️", "Готово": "🏁", "Капитан": "🧭", "Стоп": "⏹" };
+    const icons = { "Сеть": "⏳", "Файлы": "📎", "Разработчик": "👨‍💻", "Ревьюер": "🔍", "Тестировщик": "🧪", "pytest": "⚙️", "Проверка": "🌐", "Готово": "🏁", "Капитан": "🧭", "Стоп": "⏹" };
     const log = (s, m) => {
       const d = document.createElement("div");
       d.innerHTML = `${icons[s] || "•"} <b>${esc(s)}</b> — ${esc(m)}`;
       prog.appendChild(d); prog.scrollTop = prog.scrollHeight;
     };
     try {
-      const py = state.runTests && window.PyRunner && typeof Worker !== "undefined" ? window.PyRunner.runTests : null;
+      const site = state.spec.kind === "site";
+      const py = !state.runTests ? null
+        : site ? (window.SiteRunner ? window.SiteRunner.runTests : null)
+        : (window.PyRunner && typeof Worker !== "undefined" ? window.PyRunner.runTests : null);
       // запуск тестов тоже прерывается кнопкой «Стоп»
       const runner = py && ((...a) => new Promise((resolve, reject) => {
         if (signal.aborted) { reject(C.abortErr()); return; }
@@ -357,7 +361,9 @@
       log("Капитан", "разбирает результат…");
       const history = historyForModel();
       const text = await C.captainExplain(settings, history, res);
-      state.chat.push({ role: "assistant", content: text + "\n\n👉 Код и тесты — во вкладке **📦 Результат**." });
+      state.chat.push({ role: "assistant", content: text + (site
+        ? "\n\n👉 Сайт — во вкладке **📦 Результат → 🌐 Просмотр**, там же кнопка «⬇ Скачать .html»."
+        : "\n\n👉 Код и тесты — во вкладке **📦 Результат**.") });
       $('.nav[data-view="result"] span').innerHTML = 'Результат <i class="dot"></i>';
     } catch (err) {
       if (isAbort(err)) { log("Стоп", "остановлено"); state.chat.push({ role: "assistant", content: STOP_MSG, error: true }); }
@@ -373,7 +379,7 @@
   function renderResult() {
     const r = state.result;
     $("#empty-hint").textContent = state.spec
-      ? `Техзадание готово (${state.spec.module}.py) — нажмите «▶ Запустить команду» в чате Капитана. Если запуск прервался, просто запустите ещё раз.`
+      ? `Техзадание готово (${state.spec.module}${C.extOf(state.spec)}) — нажмите «▶ Запустить команду» в чате Капитана. Если запуск прервался, просто запустите ещё раз.`
       : "Опишите задачу Капитану, дождитесь техзадания и нажмите «▶ Запустить команду». Код, тесты и ревью появятся здесь.";
     $("#result-empty").classList.toggle("hidden", !!r);
     $("#result").classList.toggle("hidden", !r);
@@ -381,21 +387,50 @@
     $("#m-verdict").textContent = r.verdict === "OK" ? "OK ✅" : "Доработать ⚠️";
     $("#m-tests").textContent = !r.testsRan ? "не запускались" : r.ok ? "Пройдены ✅" : "Ошибки ❌";
     $("#m-rounds").textContent = r.fixRounds != null ? r.fixRounds : r.rounds;
+    const site = r.kind === "site";
     $("#pytest-text").textContent = r.pytest || "Тесты не запускались.";
-    $("#code-name").textContent = `${r.module}.py`;
+    $("#run-out-title").textContent = site ? "Результат проверок" : "Вывод pytest";
+    $("#code-name").textContent = r.module + (site ? ".html" : ".py");
+    $("#tab-btn-preview").classList.toggle("hidden", !site);
+    $("#site-name").textContent = `🌐 ${r.module}.html`;
+    const frame = $("#site-frame");
+    const src = site ? window.SiteRunner.preview(r.code, state.files || []) : "";
+    if (frame.dataset.src !== src) { frame.dataset.src = src; frame.srcdoc = src; }
+    const active = $(".tab.active");
+    if (site && (!active || active.dataset.tab === "code") && renderResult.lastKind !== "site") selectTab("preview");
+    if (!site && active && active.dataset.tab === "preview") selectTab("code");
+    renderResult.lastKind = r.kind || "python";
     $("#tests-name").textContent = r.testFile;
     $("#code-text").textContent = r.code;
     $("#tests-text").textContent = r.tests;
     $("#tab-review").innerHTML = (r.reviews || [r.review]).map((rv, i) => `<div class="card"><b>Круг ${i + 1}</b>${md(rv)}</div>`).join("");
   }
-  $$(".tab").forEach((t) => t.addEventListener("click", () => {
-    $$(".tab").forEach((x) => x.classList.toggle("active", x === t));
-    ["code", "tests", "review"].forEach((k) => $("#tab-" + k).classList.toggle("hidden", k !== t.dataset.tab));
-  }));
+  function selectTab(name) {
+    $$(".tab").forEach((x) => x.classList.toggle("active", x.dataset.tab === name));
+    ["preview", "code", "tests", "review"].forEach((k) => $("#tab-" + k).classList.toggle("hidden", k !== name));
+  }
+  $$(".tab").forEach((t) => t.addEventListener("click", () => selectTab(t.dataset.tab)));
   function fileOf(kind) {
     const r = state.result;
-    return kind === "code" ? { name: `${r.module}.py`, text: r.code } : { name: r.testFile, text: r.tests };
+    return kind === "code" ? { name: r.module + (r.kind === "site" ? ".html" : ".py"), text: r.code } : { name: r.testFile, text: r.tests };
   }
+  // ----- просмотр сайта
+  $("#site-reload").addEventListener("click", () => { const f = $("#site-frame"); f.srcdoc = f.dataset.src || ""; });
+  $("#site-full").addEventListener("click", () => {
+    const w = $("#site-wrap");
+    if (w.requestFullscreen && !document.fullscreenElement) w.requestFullscreen().catch(() => w.classList.toggle("full"));
+    else if (document.fullscreenElement) document.exitFullscreen();
+    else w.classList.toggle("full");
+  });
+  $("#site-download").addEventListener("click", () => {
+    const r = state.result; if (!r || r.kind !== "site") return;
+    const html = window.SiteRunner.bundle(r.code, state.files || []);
+    const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    const a = document.createElement("a"); a.href = url; a.download = `${r.module}.html`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    const b = $("#site-download"), old = b.textContent; b.textContent = "✅ Сохранено в «Загрузки»"; setTimeout(() => (b.textContent = old), 2000);
+  });
   async function copy(text) {
     try { await navigator.clipboard.writeText(text); return true; } catch (e) {
       const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();

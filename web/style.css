@@ -364,3 +364,11 @@ code { font-family: ui-monospace, Consolas, monospace; }
 #manual-tools { margin: 4px 0 8px; }
 #manual-tools .btn { width: 100%; }
 .roles select optgroup { font-weight: 600; }
+
+/* просмотр сайта */
+.site-wrap { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--line, rgba(127,127,127,.25)); background: #fff; }
+.site-wrap iframe { display: block; width: 100%; height: min(70vh, 760px); border: 0; background: #fff; }
+.site-wrap:fullscreen iframe, .site-wrap.full iframe { height: 100vh; }
+.site-wrap.full { position: fixed; inset: 0; z-index: 1000; border-radius: 0; }
+#tab-preview .file-head { flex-wrap: wrap; }
+#tab-preview .file-head .btn.primary { width: auto; padding: 6px 14px; }

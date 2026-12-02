@@ -16,10 +16,11 @@
   };
 
   // ---------------------------------------------------------------- промпты
-  const CAPTAIN_SYSTEM = `Ты — Капитан команды ИИ-агентов. В твоей команде:
-- Разработчик — пишет код на Python;
-- Ревьюер — проверяет код;
-- Тестировщик — пишет pytest-тесты строго по требованиям.
+  const CAPTAIN_SYSTEM = `Ты — Капитан команды ИИ-агентов. Команда умеет делать два вида работ:
+- Python — модуль на Python, проверяется pytest-тестами;
+- Сайт — одностраничный сайт (один HTML-файл без сервера: калькулятор, тренажёр, викторина, лендинг, игра),
+  проверяется автоматическими проверками прямо в браузере и открывается во вкладке «Просмотр».
+В команде: Разработчик пишет код, Ревьюер проверяет, Тестировщик пишет проверки строго по требованиям.
 
 Твоя роль — говорить с пользователем простым языком и превращать его идею в чёткое техзадание.
 Пользователь — инженер с аналитическим опытом (Excel, расчёты), изучает Python.
@@ -31,6 +32,7 @@
 2. Когда всё понятно — в 2–4 предложениях перескажи, что сделает команда, и выдай техзадание строго в формате:
 
 <<<SPEC
+type: python или site
 module: имя_модуля
 task: одна строка — что сделать
 requirements:
@@ -38,8 +40,12 @@ requirements:
 2. ...
 SPEC>>>
 
+Как выбрать type: если пользователь хочет сайт, страницу, веб-приложение, калькулятор/тренажёр/игру
+«в браузере» или «с кнопками» — site. Расчёты, обработка файлов, функции и модули — python.
+Если неясно — спроси одним вопросом.
+
 Правила техзадания:
-- module: латиница в нижнем регистре, цифры и _ (например: irr, loan_schedule).
+- module: латиница в нижнем регистре, цифры и _ (например: irr, loan_schedule, english_trainer).
 - Требования нумерованные и проверяемые: имена функций и параметров, что возвращается,
   какое исключение при ошибке, граничные случаи.
 - Примеры с ожидаемым значением — только простые, которые легко проверить вручную, с точностью.
@@ -48,6 +54,14 @@ SPEC>>>
   и опиши его в требованиях. Программа может ЧИТАТЬ эти файлы: при запуске тестов они лежат
   в текущей папке под служебными именами, указанными в сообщении. Другие файлы недоступны.
 - Задача решается одним модулем Python.
+Для type: site правила другие:
+- Один файл HTML: разметка, CSS и JavaScript внутри, без сервера, без внешних библиотек, шрифтов и картинок
+  из интернета; данные пользователя сохраняются в localStorage; интерфейс на русском, удобный на телефоне.
+- В требованиях укажи id ключевых элементов (например: поле #amount, кнопка #calc, блок результата #result)
+  и что должно происходить при действиях пользователя — по ним Тестировщик напишет проверки.
+- Примеры с ожидаемым результатом — простые (ввели 1000 и 10 → в #result появилось «1100»).
+- Если пользователь прикрепил файлы — сайт получает их текст в объекте window.USER_FILES["имя файла"]
+  (имя — служебное, указанное в сообщении); при скачивании сайта файлы встраиваются в него. Опиши формат файлов.
 3. Код сам не пиши — это работа команды.
    Ты НЕ запускаешь команду сам: её запускает пользователь кнопкой «▶ Запустить команду».
    После техзадания так и скажи: «Нажмите ▶ Запустить команду». Никогда не пиши, что команда уже
@@ -63,6 +77,34 @@ SPEC>>>
   };
   const CODE_ONLY = "Выдай ТОЛЬКО код Python в одном блоке ```python ... ```.";
 
+  // Режим «Сайт»
+  const SITE_ROLE_SYSTEM = {
+    developer: "Ты — опытный веб-разработчик. Пишешь одностраничные сайты одним HTML-файлом (HTML, CSS и JavaScript внутри) " +
+      "строго по требованиям: аккуратный современный дизайн, адаптивность под телефон, понятный интерфейс на русском, без внешних библиотек.",
+    reviewer: "Ты — строгий ревьюер веб-кода. Находишь ошибки в логике JavaScript, расхождения с требованиями (особенно id элементов), " +
+      "проблемы удобства и отображения на телефоне. Сам код не переписываешь, только даёшь замечания.",
+    tester: "Ты — QA-инженер. Пишешь автоматические проверки сайта по спецификации, а не по реализации: " +
+      "находишь элементы по id из требований, имитируешь действия пользователя и проверяешь результат.",
+  };
+  const HTML_ONLY = "Выдай ТОЛЬКО полный HTML-файл (<!DOCTYPE html> … </html>) в одном блоке ```html ... ```.";
+  const SITE_TEST_API = `Проверки — это JavaScript, выполняется внутри страницы после её загрузки. Доступно:
+test("название", async () => { ... })   — одна проверка (название по-русски, понятное пользователю)
+expect(условие, "что не так")            — проверка условия
+$(sel), $$(sel), el(sel)                — поиск элементов (el — с ошибкой, если элемента нет)
+click(sel), type(sel, "текст"), select(sel, "значение"), press(sel, "Enter")
+text(sel)       — текст элемента (или value поля), без крайних пробелов
+visible(sel)    — элемент виден
+await wait(мс), await waitFor(() => условие, мс)
+window.USER_FILES — файлы пользователя; localStorage работает (в памяти)
+Пример:
+test("Расчёт: 1000 и 10% дают 1100", async () => {
+  type("#amount", "1000"); type("#rate", "10"); click("#calc");
+  await waitFor(() => text("#result") !== "");
+  expect(text("#result").includes("1100"), "в #result ожидалось 1100, получено: " + text("#result"));
+});
+Не пиши import, describe, функции-обёртки и код вне test(...). Числа в тексте сравнивай гибко (includes, parseFloat).`;
+  const JS_ONLY = "Выдай ТОЛЬКО код проверок в одном блоке ```javascript ... ```.";
+
   // ---------------------------------------------------------------- разбор текста
   const SPEC_RE = /(?:```[a-z]*\s*)?<<<\s*SPEC\s*([\s\S]*?)\s*SPEC\s*>>>(?:\s*```)?/;
 
@@ -74,17 +116,24 @@ SPEC>>>
     const task = /^\s*task:\s*(.+)$/m.exec(body);
     const req = /^\s*requirements:\s*\n([\s\S]*)/m.exec(body);
     if (!mod || !task || !req || !req[1].trim()) return null;
-    return { module: mod[1], task: task[1].trim(), requirements: req[1].trim() };
+    const type = /^\s*type:\s*`?([^\s`]+)/mi.exec(body);
+    const kind = type && /site|сайт|web|html/i.test(type[1]) ? "site" : "python";
+    return { module: mod[1], task: task[1].trim(), requirements: req[1].trim(), kind };
   }
 
   function stripSpec(text) {
     return (text || "").replace(SPEC_RE, "").trim();
   }
 
-  function extractCode(text) {
-    const m = /```(?:python)?\s*\n([\s\S]*?)```/.exec(text || "");
-    return (m ? m[1] : text || "").trim() + "\n";
+  function extractCode(text, lang) {
+    const langs = lang === "html" ? "html" : lang === "js" ? "(?:javascript|js)" : "python";
+    const m = new RegExp("```" + langs + "\\s*\\n([\\s\\S]*?)```", "i").exec(text || "") ||
+      /```[a-z]*\s*\n([\s\S]*?)```/i.exec(text || "");
+    let code = (m ? m[1] : text || "").trim();
+    if (lang === "html" && !m) { const h = /<!DOCTYPE html[\s\S]*<\/html>/i.exec(code) || /<html[\s\S]*<\/html>/i.exec(code); if (h) code = h[0]; }
+    return code + "\n";
   }
+  const extOf = (spec) => (spec && spec.kind === "site" ? ".html" : ".py");
 
   function verdictOf(review) {
     return /ВЕРДИКТ:\s*\**\s*OK/i.test(review || "") ? "OK" : "ДОРАБОТАТЬ";
@@ -394,18 +443,22 @@ SPEC>>>
   }
 
   function captainExplain(settings, history, result) {
+    const site = result.kind === "site";
     const brief =
       "[РЕЗУЛЬТАТЫ КОМАНДЫ — служебное сообщение]\n" +
       `Вердикт ревьюера: ${result.verdict}. ` +
       (result.testsRan
         ? `Тесты запускались: ${result.ok ? "ВСЕ ПРОЙДЕНЫ" : "ЕСТЬ ОШИБКИ"}; кругов исправлений по тестам: ${result.fixRounds}.\n` +
-          `Последние строки pytest:\n${String(result.pytest).slice(-1200)}\n\n`
+          `Последние строки ${site ? "проверок" : "pytest"}:\n${String(result.pytest).slice(-1200)}\n\n`
         : "Тесты написаны, но НЕ запускались.\n\n") +
       `Последние замечания ревьюера:\n${result.review.slice(0, 2500)}\n\n` +
-      `Итоговый код (${result.module}.py):\n\`\`\`python\n${result.code.slice(0, 6000)}\`\`\`\n\n` +
-      "Объясни пользователю простыми словами, до 12 строк: получилось ли; что умеет код; как им пользоваться " +
-      "(короткий пример вызова); на что обратить внимание. Если тесты не прошли — что, по-твоему, не так " +
-      "и что предложить. Блок SPEC не выдавай.";
+      `Итоговый код (${result.module}${site ? ".html" : ".py"}):\n\`\`\`${site ? "html" : "python"}\n${result.code.slice(0, 6000)}\`\`\`\n\n` +
+      (site
+        ? "Объясни пользователю простыми словами, до 12 строк: получилось ли; что умеет сайт; как им пользоваться; " +
+          "что сайт можно посмотреть во вкладке «📦 Результат → 🌐 Просмотр» и скачать кнопкой «⬇ Скачать». "
+        : "Объясни пользователю простыми словами, до 12 строк: получилось ли; что умеет код; как им пользоваться " +
+          "(короткий пример вызова); на что обратить внимание. ") +
+      "Если тесты не прошли — что, по-твоему, не так и что предложить. Блок SPEC не выдавай.";
     return ask(settings, "captain", CAPTAIN_SYSTEM, history.concat([{ role: "user", content: brief }]), 0.3);
   }
 
@@ -426,75 +479,91 @@ SPEC>>>
   async function runTeam(settings, spec, onEvent, runTests, files) {
     const ev = onEvent || function () {};
     files = files || [];
-    const req = `ТРЕБОВАНИЯ:\n${spec.requirements}` + filesBlock(files, 3000);
-    const file = `${spec.module}.py`;
+    const site = spec.kind === "site";
+    const ROLES = site ? SITE_ROLE_SYSTEM : ROLE_SYSTEM;
+    const lang = site ? "html" : "python";
+    const ONLY = site ? HTML_ONLY : CODE_ONLY;
+    const filesNote = site
+      ? filesBlock(files, 3000).replace("при запуске тестов лежат в текущей папке, их можно читать",
+          "сайт получает их текст в window.USER_FILES[\"служебное имя\"]")
+      : filesBlock(files, 3000);
+    const req = `ТРЕБОВАНИЯ:\n${spec.requirements}` + filesNote;
+    const file = spec.module + extOf(spec);
+    const RUNNER = site ? "Проверка" : "pytest";
     const maxFix = Math.max(0, settings.maxFixRounds == null ? DEFAULTS.maxFixRounds : settings.maxFixRounds);
-    const one = (role, prompt, t) => { checkAbort(settings); return ask(settings, role, ROLE_SYSTEM[role], [{ role: "user", content: prompt }], t); };
+    const one = (role, prompt, t) => { checkAbort(settings); return ask(settings, role, ROLES[role], [{ role: "user", content: prompt }], t); };
 
     // 1. Разработчик пишет
     ev("Разработчик", `пишет ${file} (${modelLabel(settings, "developer")})`);
     let code = extractCode(await one("developer",
-      `${spec.task}\nКод будет сохранён в файл ${file}.\n\n${req}\n\n${CODE_ONLY}`, 0.2));
+      `${spec.task}\nКод будет сохранён в файл ${file}.\n\n${req}\n\n${ONLY}`, 0.2), lang);
 
     // 2. Ревью и 3. исправление
     ev("Ревьюер", `проверяет код (${modelLabel(settings, "reviewer")})`);
     const review = await one("reviewer",
-      `Проверь код на соответствие требованиям и на ошибки.\n\n${req}\n\nКОД:\n\`\`\`python\n${code}\`\`\`\n\n` +
+      `Проверь код на соответствие требованиям и на ошибки.\n\n${req}\n\nКОД:\n\`\`\`${lang}\n${code}\`\`\`\n\n` +
       "Ответ строго в формате:\nВЕРДИКТ: OK или ДОРАБОТАТЬ\nЗАМЕЧАНИЯ:\n1. ...", 0.1);
     const verdict = verdictOf(review);
     ev("Ревьюер", `вердикт: ${verdict}`);
     if (verdict !== "OK") {
       ev("Разработчик", "исправляет по замечаниям ревьюера");
       code = extractCode(await one("developer",
-        `Учти замечания ревьюера, не нарушая требования.\n\n${req}\n\nКОД:\n\`\`\`python\n${code}\`\`\`\n\n` +
-        `ЗАМЕЧАНИЯ:\n${review}\n\n${CODE_ONLY}`, 0.2));
+        `Учти замечания ревьюера, не нарушая требования.\n\n${req}\n\nКОД:\n\`\`\`${lang}\n${code}\`\`\`\n\n` +
+        `ЗАМЕЧАНИЯ:\n${review}\n\n${ONLY}`, 0.2), lang);
     }
 
     // 4. Тестировщик пишет тесты только по требованиям
-    ev("Тестировщик", `пишет тесты по требованиям (${modelLabel(settings, "tester")})`);
-    const tests = extractCode(await one("tester",
-      `Напиши pytest-тесты по ТРЕБОВАНИЯМ (не по реализации!).\n\n${req}\n\n` +
-      `Правила:\n- код лежит в модуле ${spec.module} (файл ${file}); импортируй из него\n` +
-      "- минимум один тест на каждый пункт требований, включая исключения\n" +
-      "- float сравнивай через pytest.approx\n- необязательные библиотеки подключай через pytest.importorskip\n" +
-      (files.length
-        ? "- основные проверки делай на маленьких данных прямо в тесте; файлы пользователя можно открыть только для 1–2 проверок «загружается без ошибок»\n"
-        : "") +
-      `- никаких других файлов, сети и долгих вычислений\n${CODE_ONLY}`, 0.1));
+    ev("Тестировщик", `пишет ${site ? "проверки сайта" : "тесты"} по требованиям (${modelLabel(settings, "tester")})`);
+    const tests = site
+      ? extractCode(await one("tester",
+          `Напиши автоматические проверки сайта по ТРЕБОВАНИЯМ (не по реализации!).\n\n${req}\n\n${SITE_TEST_API}\n\n` +
+          "Правила:\n- минимум одна проверка на каждый пункт требований\n- элементы ищи по id из требований\n" +
+          "- открытие страницы без ошибок JavaScript проверяется автоматически, его не пиши\n" +
+          `- каждая проверка независима: если нужно, сначала очищай поля и localStorage\n${JS_ONLY}`, 0.1), "js")
+      : extractCode(await one("tester",
+          `Напиши pytest-тесты по ТРЕБОВАНИЯМ (не по реализации!).\n\n${req}\n\n` +
+          `Правила:\n- код лежит в модуле ${spec.module} (файл ${file}); импортируй из него\n` +
+          "- минимум один тест на каждый пункт требований, включая исключения\n" +
+          "- float сравнивай через pytest.approx\n- необязательные библиотеки подключай через pytest.importorskip\n" +
+          (files.length
+            ? "- основные проверки делай на маленьких данных прямо в тесте; файлы пользователя можно открыть только для 1–2 проверок «загружается без ошибок»\n"
+            : "") +
+          `- никаких других файлов, сети и долгих вычислений\n${CODE_ONLY}`, 0.1));
 
     // 5. Запуск тестов и 6. исправления по тестам
     const history = [];
     let ok = null, output = "", fixRounds = 0, testsRan = false;
     if (typeof runTests === "function") {
       try {
-        ev("pytest", "запускаю тесты (первый раз загружается Python, ~15 МБ)…");
+        ev(RUNNER, site ? "открываю сайт и запускаю проверки…" : "запускаю тесты (первый раз загружается Python, ~15 МБ)…");
         let r = await runTests(spec.module, code, tests, files);
         testsRan = true; ok = r.ok; output = r.output;
         history.push({ name: "Первый запуск", ok, last: lastLine(output) });
-        ev("pytest", lastLine(output) + (ok ? " ✅" : " ❌"));
+        ev(RUNNER, lastLine(output) + (ok ? " ✅" : " ❌"));
         while (!ok && fixRounds < maxFix) {
           fixRounds++;
-          ev("Разработчик", `чинит код по выводу pytest, круг ${fixRounds}/${maxFix}`);
+          ev("Разработчик", `чинит код по ${site ? "результатам проверок" : "выводу pytest"}, круг ${fixRounds}/${maxFix}`);
           code = extractCode(await one("developer",
-            `Тесты упали. Исправь код, чтобы он соответствовал требованиям.\n\n${req}\n\n` +
-            `КОД:\n\`\`\`python\n${code}\`\`\`\n\nВЫВОД PYTEST:\n${output}\n\n` +
-            `Не подгоняй код под ошибочный тест: требования важнее. ${CODE_ONLY}`, 0.2));
+            `${site ? "Проверки сайта не прошли" : "Тесты упали"}. Исправь код, чтобы он соответствовал требованиям.\n\n${req}\n\n` +
+            `КОД:\n\`\`\`${lang}\n${code}\`\`\`\n\n` +
+            (site ? `ПРОВЕРКИ:\n\`\`\`javascript\n${tests}\`\`\`\n\nРЕЗУЛЬТАТ ПРОВЕРОК:\n${output}\n\n` : `ВЫВОД PYTEST:\n${output}\n\n`) +
+            `Не подгоняй код под ошибочный тест: требования важнее. ${ONLY}`, 0.2), lang);
           r = await runTests(spec.module, code, tests, files);
           ok = r.ok; output = r.output;
           history.push({ name: `После круга ${fixRounds}`, ok, last: lastLine(output) });
-          ev("pytest", lastLine(output) + (ok ? " ✅" : " ❌"));
+          ev(RUNNER, lastLine(output) + (ok ? " ✅" : " ❌"));
         }
       } catch (err) {
         if (err && err.name === "AbortError") throw err;
         testsRan = testsRan || false;
         output = `Тесты не удалось запустить: ${err.message}`;
-        ev("pytest", output);
+        ev(RUNNER, output);
       }
     }
 
     ev("Готово", testsRan ? (ok ? "все тесты пройдены ✅" : "тесты не пройдены ❌") : "код проверен ревьюером, тесты не запускались");
-    return { module: spec.module, code, tests, review, reviews: [review], verdict, rounds: fixRounds, fixRounds,
-      testsRan, ok, pytest: output, history, testFile: `test_${spec.module}.py` };
+    return { module: spec.module, kind: site ? "site" : "python", code, tests, review, reviews: [review], verdict, rounds: fixRounds, fixRounds,
+      testsRan, ok, pytest: output, history, testFile: site ? `test_${spec.module}.js` : `test_${spec.module}.py` };
   }
 
   function lastLine(text) {
@@ -502,7 +571,7 @@ SPEC>>>
     return lines.length ? lines[lines.length - 1].replace(/=+/g, "").trim() : "(нет вывода)";
   }
 
-  var api = { RETRY_DELAYS: [1500, 3000], onNotice: null, isRetryable, DEFAULTS, CAPTAIN_SYSTEM, parseSpec, stripSpec, extractCode, verdictOf, providerFor,
+  var api = { RETRY_DELAYS: [1500, 3000], onNotice: null, isRetryable, DEFAULTS, CAPTAIN_SYSTEM, parseSpec, stripSpec, extractCode, extOf, verdictOf, providerFor,
     captainReply, captainExplain, runTeam, checkKey, ask, lastLine, listModels, KNOWN_MODELS, parseManual, abortErr, candidates, PROVIDERS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Core = api;

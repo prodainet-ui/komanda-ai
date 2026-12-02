@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f3a5f">
   <meta name="color-scheme" content="light dark">
-  <meta name="description" content="Команда ИИ-агентов: Капитан, Разработчик, Ревьюер и Тестировщик пишут и проверяют Python-код.">
+  <meta name="description" content="Команда ИИ-агентов: Капитан, Разработчик, Ревьюер и Тестировщик пишут и проверяют Python-код и одностраничные сайты.">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -26,7 +26,7 @@
     <span class="logo">🤖</span>
     <div>
       <h1>Команда ИИ-агентов</h1>
-      <p class="sub">🧭 Капитан · 👨‍💻 Разработчик · 🔍 Ревьюер · 🧪 Тестировщик · ⚙️ pytest</p>
+      <p class="sub">🧭 Капитан · 👨‍💻 Разработчик · 🔍 Ревьюер · 🧪 Тестировщик · 🐍 Python и 🌐 сайты</p>
     </div>
   </header>
 
@@ -68,9 +68,15 @@
           <div class="metric"><span>Исправлений</span><b id="m-rounds">—</b></div>
         </div>
         <div class="tabs">
+          <button class="tab hidden" data-tab="preview" id="tab-btn-preview">🌐 Просмотр</button>
           <button class="tab active" data-tab="code">💻 Код</button>
           <button class="tab" data-tab="tests">🧪 Тесты</button>
           <button class="tab" data-tab="review">🔍 Ревью</button>
+        </div>
+        <div class="tab-body hidden" id="tab-preview">
+          <div class="file-head"><span id="site-name">🌐 Сайт</span><button class="btn small" id="site-reload">🔄 Заново</button><button class="btn small" id="site-full">⛶ На весь экран</button><button class="btn small primary" id="site-download">⬇ Скачать .html</button></div>
+          <div class="site-wrap" id="site-wrap"><iframe id="site-frame" sandbox="allow-scripts allow-forms allow-modals allow-popups" title="Просмотр сайта"></iframe></div>
+          <p class="hint">Сайт работает в изолированном окне: он не видит ваши ключи и чаты. Сохранения (localStorage) здесь временные — в скачанном файле они работают постоянно.</p>
         </div>
         <div class="tab-body" id="tab-code">
           <div class="file-head"><span id="code-name"></span><button class="btn small" data-copy="code">📋 Копировать</button><button class="btn small" data-share="code">↗ Поделиться</button></div>
@@ -79,7 +85,7 @@
         <div class="tab-body hidden" id="tab-tests">
           <div class="file-head"><span id="tests-name"></span><button class="btn small" data-copy="tests">📋 Копировать</button><button class="btn small" data-share="tests">↗ Поделиться</button></div>
           <pre><code id="tests-text"></code></pre>
-          <details open><summary>Вывод pytest</summary><pre><code id="pytest-text"></code></pre></details>
+          <details open><summary id="run-out-title">Вывод pytest</summary><pre><code id="pytest-text"></code></pre></details>
         </div>
         <div class="tab-body hidden md" id="tab-review"></div>
       </div>
@@ -219,6 +225,7 @@
   <script src="core.js"></script>
   <script src="files.js"></script>
   <script src="pyrunner.js"></script>
+  <script src="siterunner.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
